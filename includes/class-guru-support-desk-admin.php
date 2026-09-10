@@ -489,8 +489,9 @@ final class Guru_Support_Desk_Admin {
             $agent = wp_get_current_user();
             $agent_name = $agent->display_name ?: $agent->user_login;
             /* translators: %s: Support agent display name. */
+            /* translators: %s: Support agent display name. */
             $heading = sprintf(__('Tickets - %s', 'guru-support-desk'), $agent_name);
-            echo '<div class="gs-section-head"><div><h2>' . esc_html($heading) . '</h2></div>';
+            echo wp_kses_post('<div class="gs-section-head"><div><h2 class="gs-agent-heading">' . $this->agent_avatar_html($agent->ID, $agent_name) . '<span>' . esc_html($heading) . '</span></h2></div>');
         } else {
             echo '<div class="gs-section-head"><div><h2>' . esc_html__('Tickets', 'guru-support-desk') . '</h2><p>' . esc_html__('The ticket queue is the support inbox.', 'guru-support-desk') . '</p></div>';
         }
@@ -647,7 +648,9 @@ final class Guru_Support_Desk_Admin {
             if ($can_assign) {
                 $this->render_ticket_agent_select($ticket, $agents, 'gs-ticket-agent gs-ticket-agent-inline');
             } else {
-                echo esc_html($agent ? $agent->display_name : __('Former Agent', 'guru-support-desk'));
+                echo $agent
+                    ? wp_kses_post($this->agent_name_html($agent))
+                    : esc_html__('Former Agent', 'guru-support-desk');
             }
             echo '</td>';
             echo '<td class="gs-col-activity">' . esc_html(self::display_time($ticket->last_message_at)) . '</td>';
@@ -726,7 +729,10 @@ final class Guru_Support_Desk_Admin {
             $this->render_ticket_agent_select($ticket, $agents);
         } else {
             $assigned_agent = get_user_by('id', (int) $ticket->agent_user_id);
-            echo '<span class="gs-ticket-agent-name">' . esc_html($assigned_agent ? $assigned_agent->display_name : __('Former Agent', 'guru-support-desk')) . '</span>';
+            $assigned_agent_html = $assigned_agent
+                ? '<span class="gs-ticket-agent-name">' . $this->agent_name_html($assigned_agent) . '</span>'
+                : '<span class="gs-ticket-agent-name">' . esc_html__('Former Agent', 'guru-support-desk') . '</span>';
+            echo wp_kses_post($assigned_agent_html);
         }
         echo '</label>';
         echo '<button type="button" class="button-link-delete gs-trash-ticket gs-ticket-trash-action" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Trash', 'guru-support-desk') . '</button>';
@@ -820,7 +826,14 @@ final class Guru_Support_Desk_Admin {
         $sender_name = 'customer' === $message->author_type
             ? Guru_Support_Desk_Core::customer_display_name(null, $message->sender_email, $message->sender_name)
             : ($message->sender_name ?: $message->sender_email);
-        echo '<header><div><strong>' . esc_html($sender_name) . '</strong>';
+        $sender_html = '<strong>' . esc_html($sender_name) . '</strong>';
+        if (in_array($message->author_type, array('agent', 'note'), true) && !empty($message->agent_user_id)) {
+            $sender_agent = get_user_by('id', (int) $message->agent_user_id);
+            if ($sender_agent instanceof WP_User) {
+                $sender_html = $this->agent_name_html($sender_agent, true);
+            }
+        }
+        echo '<header><div>' . wp_kses_post($sender_html);
         if ('system' === $message->author_type) {
             if (false !== strpos((string) $message->body_html, 'guru-support-customer-close')) {
                 $system_label = __('Ticket closed by customer', 'guru-support-desk');
@@ -1019,7 +1032,7 @@ final class Guru_Support_Desk_Admin {
             if ($user) {
                 $this->render_customer_agent_select((int) $user->ID);
             } else {
-                echo '<span class="gs-main-agent-fallback">' . esc_html($this->main_agent_label()) . '</span>';
+                echo wp_kses_post($this->main_agent_html());
             }
             echo '</td>';
             /* translators: %d: Total number of support tickets for the customer. */
@@ -1225,6 +1238,13 @@ final class Guru_Support_Desk_Admin {
         return __('Main Agent', 'guru-support-desk');
     }
 
+    private function main_agent_html() {
+        $main = get_user_by('id', Guru_Support_Desk_Core::main_agent_id());
+        return $main instanceof WP_User
+            ? '<span class="gs-main-agent-fallback">' . $this->agent_name_html($main) . '</span>'
+            : '<span class="gs-main-agent-fallback">' . esc_html__('Main Agent', 'guru-support-desk') . '</span>';
+    }
+
     private function render_customer_agent_select($user_id) {
         $user_id = (int) $user_id;
         $assigned = absint(get_user_meta($user_id, 'guru_support_default_agent', true));
@@ -1232,12 +1252,23 @@ final class Guru_Support_Desk_Admin {
             $assigned = 0;
         }
 
+        $agents = $this->agent_users();
+        $active_id = $assigned ?: Guru_Support_Desk_Core::main_agent_id();
+        $active = $active_id ? get_user_by('id', $active_id) : false;
+        $active_name = $active instanceof WP_User ? ($active->display_name ?: $active->user_login) : '';
+
+        echo '<span class="gs-agent-select-wrap">';
+        $active_avatar_html = $active instanceof WP_User
+            ? $this->agent_avatar_html($active->ID, $active_name, 'gs-agent-select-avatar')
+            : '<img class="gs-agent-avatar gs-agent-select-avatar" src="" alt="" hidden>';
+        echo wp_kses_post($active_avatar_html);
         echo '<select class="gs-customer-agent" data-user="' . esc_attr((string) $user_id) . '" aria-label="' . esc_attr__('Default Support Agent', 'guru-support-desk') . '">';
-        echo '<option value="0"' . selected(0, $assigned, false) . '>' . esc_html($this->main_agent_label()) . '</option>';
-        foreach ($this->agent_users() as $agent) {
-            echo '<option value="' . (int) $agent->ID . '"' . selected((int) $agent->ID, $assigned, false) . '>' . esc_html($agent->display_name) . '</option>';
+        $main_id = Guru_Support_Desk_Core::main_agent_id();
+        echo '<option value="0" data-avatar="' . esc_url($this->agent_avatar_url($main_id)) . '"' . selected(0, $assigned, false) . '>' . esc_html($this->main_agent_label()) . '</option>';
+        foreach ($agents as $agent) {
+            echo '<option value="' . (int) $agent->ID . '" data-avatar="' . esc_url($this->agent_avatar_url($agent->ID)) . '"' . selected((int) $agent->ID, $assigned, false) . '>' . esc_html($agent->display_name ?: $agent->user_login) . '</option>';
         }
-        echo '</select>';
+        echo '</select></span>';
     }
 
     private function render_customer_detail($user_id, $email) {
@@ -1300,7 +1331,7 @@ final class Guru_Support_Desk_Admin {
             }
         } else {
             echo '<p>' . esc_html__('This is an email-only support contact. Future tickets use the Main Agent until the email is associated with a WordPress customer.', 'guru-support-desk') . '</p>';
-            echo '<p><strong>' . esc_html__('Default Support Agent:', 'guru-support-desk') . '</strong> ' . esc_html($this->main_agent_label()) . '</p>';
+            echo wp_kses_post('<p><strong>' . esc_html__('Default Support Agent:', 'guru-support-desk') . '</strong> ' . $this->main_agent_html() . '</p>');
         }
         echo '</section>';
 
@@ -1362,7 +1393,7 @@ final class Guru_Support_Desk_Admin {
             $forced_all = in_array($role, array('main_agent', 'manager'), true);
 
             echo '<tr data-agent="' . esc_attr((string) $user_id) . '" data-agent-name="' . esc_attr($user->display_name ?: $user->user_login) . '">';
-            echo '<td><strong>' . esc_html($user->display_name ?: $user->user_login) . '</strong><br><small>' . esc_html($user->user_email) . '</small></td>';
+            echo wp_kses_post('<td>' . $this->agent_name_html($user, true) . '<br><small>' . esc_html($user->user_email) . '</small></td>');
             echo '<td><label class="gs-agent-enabled-label"><input type="checkbox" class="gs-agent-enabled" data-agent="' . esc_attr((string) $user_id) . '" checked' . ($user_id === $main ? ' disabled' : '') . '> ' . esc_html__('Enabled', 'guru-support-desk') . '</label>';
             if ($user_id === $main) {
                 echo '<small class="gs-agent-field-note">' . esc_html__('Choose another Main Agent before disabling.', 'guru-support-desk') . '</small>';
@@ -1397,11 +1428,17 @@ final class Guru_Support_Desk_Admin {
         echo '<h2 id="gs-agent-disable-title">' . esc_html__('Disable Support Agent', 'guru-support-desk') . '</h2>';
         echo '<p id="gs-agent-disable-message"></p>';
         echo '<label for="gs-agent-disable-destination"><strong>' . esc_html__('Reassign tickets to', 'guru-support-desk') . '</strong></label>';
-        echo '<select id="gs-agent-disable-destination">';
+        $main_user = $main ? get_user_by('id', $main) : false;
+        echo '<span class="gs-agent-select-wrap">';
+        $main_avatar_html = $main_user instanceof WP_User
+            ? $this->agent_avatar_html($main_user->ID, $main_user->display_name ?: $main_user->user_login, 'gs-agent-select-avatar')
+            : '<img class="gs-agent-avatar gs-agent-select-avatar" src="" alt="" hidden>';
+        echo wp_kses_post($main_avatar_html);
+        echo '<select id="gs-agent-disable-destination" class="gs-agent-avatar-select">';
         foreach ($users as $user) {
-            echo '<option value="' . (int) $user->ID . '"' . selected($main, (int) $user->ID, false) . '>' . esc_html($user->display_name ?: $user->user_login) . '</option>';
+            echo '<option value="' . (int) $user->ID . '" data-avatar="' . esc_url($this->agent_avatar_url($user->ID)) . '"' . selected($main, (int) $user->ID, false) . '>' . esc_html($user->display_name ?: $user->user_login) . '</option>';
         }
-        echo '</select>';
+        echo '</select></span>';
         echo '<div class="gs-confirm-actions">';
         echo '<button type="button" class="button gs-agent-disable-cancel">' . esc_html__('Cancel', 'guru-support-desk') . '</button>';
         echo '<button type="button" class="button button-primary gs-agent-disable-confirm">' . esc_html__('Reassign & Disable', 'guru-support-desk') . '</button>';
@@ -1840,25 +1877,57 @@ final class Guru_Support_Desk_Admin {
         );
     }
 
+    private function agent_avatar_url($user_id, $size = 32) {
+        $user_id = absint($user_id);
+        return $user_id ? get_avatar_url($user_id, array('size' => absint($size))) : '';
+    }
+
+    private function agent_avatar_html($user_id, $name = '', $class = '') {
+        $url = $this->agent_avatar_url($user_id);
+        if (!$url) {
+            return '';
+        }
+
+        $classes = trim('gs-agent-avatar ' . $class);
+        return '<img class="' . esc_attr($classes) . '" src="' . esc_url($url) . '" alt="' . esc_attr($name) . '" width="24" height="24" loading="lazy" decoding="async">';
+    }
+
+    private function agent_name_html($user, $strong = false) {
+        if (!$user instanceof WP_User) {
+            return '';
+        }
+
+        $name = $user->display_name ?: $user->user_login;
+        $label = $strong ? '<strong>' . esc_html($name) . '</strong>' : '<span>' . esc_html($name) . '</span>';
+        return '<span class="gs-agent-name">' . $this->agent_avatar_html($user->ID, $name) . $label . '</span>';
+    }
+
     private function render_ticket_agent_select($ticket, $agents, $class = 'gs-ticket-agent') {
         $assigned_id = (int) $ticket->agent_user_id;
         $assigned_enabled = false;
+        $assigned_agent = false;
 
         foreach ($agents as $agent) {
             if ((int) $agent->ID === $assigned_id) {
                 $assigned_enabled = true;
+                $assigned_agent = $agent;
                 break;
             }
         }
 
+        echo '<span class="gs-agent-select-wrap">';
+        $assigned_avatar_html = $assigned_agent instanceof WP_User
+            ? $this->agent_avatar_html($assigned_agent->ID, $assigned_agent->display_name ?: $assigned_agent->user_login, 'gs-agent-select-avatar')
+            : '<img class="gs-agent-avatar gs-agent-select-avatar" src="" alt="" hidden>';
+        echo wp_kses_post($assigned_avatar_html);
         echo '<select class="' . esc_attr($class) . '" data-ticket="' . (int) $ticket->id . '" data-previous="' . ($assigned_enabled ? $assigned_id : 0) . '" aria-label="' . esc_attr__('Assigned Support Agent', 'guru-support-desk') . '">';
         if (!$assigned_enabled) {
-            echo '<option value="0" selected disabled>' . esc_html__('Former Agent', 'guru-support-desk') . '</option>';
+            echo '<option value="0" data-avatar="" selected disabled>' . esc_html__('Former Agent', 'guru-support-desk') . '</option>';
         }
         foreach ($agents as $agent) {
-            echo '<option value="' . (int) $agent->ID . '" ' . selected($assigned_id, (int) $agent->ID, false) . '>' . esc_html($agent->display_name) . '</option>';
+            echo '<option value="' . (int) $agent->ID . '" data-avatar="' . esc_url($this->agent_avatar_url($agent->ID)) . '" ' . selected($assigned_id, (int) $agent->ID, false) . '>' . esc_html($agent->display_name ?: $agent->user_login) . '</option>';
         }
-        echo '</select>';
+        echo '</select></span>';
     }
 
     private function ajax_access($settings = false) {

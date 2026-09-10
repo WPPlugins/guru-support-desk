@@ -4,7 +4,7 @@ Tags: support, helpdesk, ticket system, customer support, woocommerce
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.0
+Stable tag: 1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -221,6 +221,12 @@ Discover more WordPress plugins from [Guru Plugins](https://plugins.guru-is.com)
 
 == Changelog ==
 
+
+= 1.1 =
+* Added support agent WordPress profile pictures throughout the agent-facing and admin interfaces.
+* Agent avatars display to the left of agent selectors and reflect the currently selected agent.
+* Agent avatars display to the left of agent names where no selector is shown.
+* Agent avatars stay synchronized during AJAX agent reassignment, including rollback when a reassignment fails.
 = 1.0 =
 * Initial public release.
 * Includes customer web tickets, inbound email tickets, staff-created tickets, internal agent roles/views, front-end and backend Agent ticket desks, live ticket reassignment, persistent CC participants, private attachments, inline images, emojis, Internal Notes, response aging, permanent ticket numbers, optional WooCommerce context, IMAP/SMTP, mailbox reconciliation, cron self-repair, private 10-day diagnostic logging, customer email branding, and AJAX-powered ticket management.

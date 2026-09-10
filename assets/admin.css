@@ -320,3 +320,8 @@ body.gs-confirm-open{overflow:hidden}
 .gs-ticket-table .gs-ticket-agent-inline{width:100%;max-width:100%;min-width:0}
 .gs-ticket-agent-name{display:block;margin-top:4px;font-weight:600}
 
+.gs-agent-name,.gs-agent-select-wrap,.gs-agent-heading{display:inline-flex;align-items:center;gap:6px}
+.gs-agent-avatar{width:24px;height:24px;object-fit:cover;border-radius:3px;flex:0 0 24px;vertical-align:middle}
+.gs-agent-select-wrap{max-width:100%}
+.gs-agent-select-wrap select{min-width:0}
+.gs-agent-heading{gap:8px}

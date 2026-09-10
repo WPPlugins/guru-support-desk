@@ -2070,9 +2070,26 @@
         $(this).data('previous', $(this).val());
     });
 
+    function syncAgentSelectAvatar($select) {
+        const $wrap = $select.closest('.gs-agent-select-wrap');
+        const $avatar = $wrap.find('.gs-agent-select-avatar').first();
+        const avatar = String($select.find('option:selected').attr('data-avatar') || '');
+
+        if (!$avatar.length) {
+            return;
+        }
+
+        $avatar.attr('src', avatar).prop('hidden', !avatar);
+    }
+
+    $(document).on('change', '.gs-agent-avatar-select, .gs-customer-agent', function () {
+        syncAgentSelectAvatar($(this));
+    });
+
     $(document).on('change', '.gs-ticket-agent', function () {
         const $select = $(this);
         const previous = String($select.data('previous') || '');
+        syncAgentSelectAvatar($select);
 
         $select.prop('disabled', true);
         ajax('guru_support_assign', {
@@ -2081,6 +2098,7 @@
         }).done(function (res) {
             if (!res.success) {
                 $select.val(previous);
+                syncAgentSelectAvatar($select);
                 notice((res.data && res.data.message) || 'Agent update failed.', false);
                 return;
             }
@@ -2089,6 +2107,7 @@
             notice((res.data && res.data.message) || 'Agent updated.', true);
         }).fail(function () {
             $select.val(previous);
+            syncAgentSelectAvatar($select);
             notice('Agent update failed.', false);
         }).always(function () {
             $select.prop('disabled', false);
@@ -2681,6 +2700,7 @@
 
     $(document).on('change', '.gs-customer-agent', function () {
         const $select = $(this);
+        syncAgentSelectAvatar($select);
         ajax('guru_support_customer_agent', {
             user: $select.data('user'),
             agent: $select.val()
