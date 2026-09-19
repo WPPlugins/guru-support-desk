@@ -1,5 +1,9 @@
 Guru Support Desk Changelog
 
+= 2.0 =
+* Added a Trash action after Close / No Reply in the single-ticket action row for both wp-admin and the front-end Agent desk.
+* Reuses the existing custom confirmation modal and AJAX trash workflow.
+
 = 1.0 =
 * Displays the linked WordPress user's Website on ticket Customer cards and beneath the email address in the backend Customers table.
 

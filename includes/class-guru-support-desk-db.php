@@ -10,7 +10,7 @@ if (!defined('ABSPATH')) {
  */
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 final class Guru_Support_Desk_DB {
-    const SCHEMA_VERSION = 6;
+    const SCHEMA_VERSION = 9;
 
     public static function maybe_upgrade() {
         $version = (int) get_option('guru_support_desk_schema', 0);
@@ -70,6 +70,11 @@ final class Guru_Support_Desk_DB {
         return $wpdb->prefix . 'guru_support_ticket_ccs';
     }
 
+    public static function activity_table() {
+        global $wpdb;
+        return $wpdb->prefix . 'guru_support_activity';
+    }
+
     private static function table_exists($table) {
         global $wpdb;
         return (string) $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) === (string) $table;
@@ -91,6 +96,7 @@ final class Guru_Support_Desk_DB {
             'attachments' => self::attachments_table(),
             'ticket_numbers' => self::ticket_numbers_table(),
             'ticket_ccs' => self::ticket_ccs_table(),
+            'activity' => self::activity_table(),
         );
 
         foreach ($tables as $label => $table) {
@@ -106,7 +112,7 @@ final class Guru_Support_Desk_DB {
             }
         }
 
-        foreach (array('imap_cleanup_pending', 'auto_reply_sent_at') as $column) {
+        foreach (array('priority', 'imap_cleanup_pending', 'auto_reply_sent_at', 'merged_into_ticket_id', 'merged_at', 'merged_by') as $column) {
             if (!self::column_exists(self::tickets_table(), $column)) {
                 $issues[] = 'missing_tickets_column:' . $column;
             }
@@ -131,11 +137,13 @@ final class Guru_Support_Desk_DB {
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
         $charset = $wpdb->get_charset_collate();
+        $previous_schema_version = (int) get_option('guru_support_desk_schema', 0);
         $tickets = self::tickets_table();
         $messages = self::messages_table();
         $attachments = self::attachments_table();
         $numbers = self::ticket_numbers_table();
         $ccs = self::ticket_ccs_table();
+        $activity = self::activity_table();
 
         dbDelta("CREATE TABLE {$tickets} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -146,6 +154,7 @@ final class Guru_Support_Desk_DB {
             customer_user_id bigint(20) unsigned DEFAULT NULL,
             agent_user_id bigint(20) unsigned NOT NULL DEFAULT 0,
             status varchar(20) NOT NULL DEFAULT 'new',
+            priority varchar(20) NOT NULL DEFAULT 'normal',
             staff_created tinyint(1) NOT NULL DEFAULT 0,
             waiting_since datetime DEFAULT NULL,
             created_at datetime NOT NULL,
@@ -156,14 +165,19 @@ final class Guru_Support_Desk_DB {
             trashed_by bigint(20) unsigned DEFAULT NULL,
             imap_cleanup_pending tinyint(1) NOT NULL DEFAULT 0,
             auto_reply_sent_at datetime DEFAULT NULL,
+            merged_into_ticket_id bigint(20) unsigned DEFAULT NULL,
+            merged_at datetime DEFAULT NULL,
+            merged_by bigint(20) unsigned DEFAULT NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY ticket_number (ticket_number),
             KEY status_trash (status, trashed_at),
+            KEY working_priority_activity (status, priority, last_message_at),
             KEY agent_status (agent_user_id, status),
             KEY customer_user (customer_user_id),
             KEY customer_email (customer_email),
             KEY waiting_since (waiting_since),
-            KEY last_message_at (last_message_at)
+            KEY last_message_at (last_message_at),
+            KEY merged_into (merged_into_ticket_id)
         ) {$charset};");
 
         dbDelta("CREATE TABLE {$messages} (
@@ -231,7 +245,32 @@ final class Guru_Support_Desk_DB {
             KEY email_ticket (email(180), ticket_id)
         ) {$charset};");
 
+        dbDelta("CREATE TABLE {$activity} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            event_type varchar(60) NOT NULL,
+            actor_user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            ticket_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            ticket_number varchar(32) NOT NULL DEFAULT '',
+            customer_user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            customer_name varchar(190) NOT NULL DEFAULT '',
+            customer_email varchar(190) NOT NULL DEFAULT '',
+            old_value text NULL,
+            new_value text NULL,
+            message text NOT NULL,
+            metadata longtext NULL,
+            created_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            KEY event_type (event_type),
+            KEY actor_created (actor_user_id, created_at),
+            KEY ticket_created (ticket_id, created_at),
+            KEY created_at (created_at)
+        ) {$charset};");
+
         self::migrate_ticket_numbers();
+
+        if ($previous_schema_version < 7 && self::column_exists($tickets, 'priority')) {
+            $wpdb->query($wpdb->prepare('UPDATE %i SET priority = %s', $tickets, 'normal'));
+        }
 
         $issues = self::schema_issues();
         if ($issues) {
@@ -354,6 +393,7 @@ final class Guru_Support_Desk_DB {
             'customer_user_id' => null,
             'agent_user_id' => 0,
             'status' => 'new',
+            'priority' => 'normal',
             'staff_created' => 0,
             'waiting_since' => $now,
             'created_at' => $now,
@@ -423,6 +463,7 @@ final class Guru_Support_Desk_DB {
             'customer_user_id' => null,
             'agent_user_id' => 0,
             'status' => 'open',
+            'priority' => 'normal',
             'staff_created' => 0,
             'waiting_since' => $now,
             'created_at' => $now,
@@ -483,11 +524,20 @@ final class Guru_Support_Desk_DB {
 
     public static function get_ticket_by_number($number) {
         global $wpdb;
-        return $wpdb->get_row($wpdb->prepare(
+        $ticket = $wpdb->get_row($wpdb->prepare(
             'SELECT * FROM %i WHERE ticket_number = %s',
             self::tickets_table(),
             sanitize_text_field($number)
         ));
+
+        if ($ticket && !empty($ticket->merged_into_ticket_id)) {
+            $destination = self::get_ticket((int) $ticket->merged_into_ticket_id);
+            if ($destination) {
+                return $destination;
+            }
+        }
+
+        return $ticket;
     }
 
     public static function find_empty_inbound_ticket($customer_email, $subject) {
@@ -507,6 +557,7 @@ final class Guru_Support_Desk_DB {
                AND t.subject = %s
                AND t.staff_created = 0
                AND t.trashed_at IS NULL
+               AND t.merged_into_ticket_id IS NULL
              GROUP BY t.id
              HAVING COUNT(m.id) = 0
              ORDER BY t.id DESC
@@ -842,14 +893,14 @@ final class Guru_Support_Desk_DB {
 
         if ($agent_user_id) {
             return (int) $wpdb->get_var($wpdb->prepare(
-                "SELECT COUNT(*) FROM %i WHERE status = 'new' AND trashed_at IS NULL AND agent_user_id = %d",
+                "SELECT COUNT(*) FROM %i WHERE status = 'new' AND trashed_at IS NULL AND merged_into_ticket_id IS NULL AND agent_user_id = %d",
                 self::tickets_table(),
                 $agent_user_id
             ));
         }
 
         return (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(*) FROM %i WHERE status = 'new' AND trashed_at IS NULL",
+            "SELECT COUNT(*) FROM %i WHERE status = 'new' AND trashed_at IS NULL AND merged_into_ticket_id IS NULL",
             self::tickets_table()
         ));
     }
@@ -861,13 +912,13 @@ final class Guru_Support_Desk_DB {
 
         if ($agent_user_id) {
             $rows = $wpdb->get_results($wpdb->prepare(
-                'SELECT status, COUNT(*) total FROM %i WHERE trashed_at IS NULL AND agent_user_id = %d GROUP BY status',
+                'SELECT status, COUNT(*) total FROM %i WHERE trashed_at IS NULL AND merged_into_ticket_id IS NULL AND agent_user_id = %d GROUP BY status',
                 $table,
                 $agent_user_id
             ), OBJECT_K);
         } else {
             $rows = $wpdb->get_results($wpdb->prepare(
-                'SELECT status, COUNT(*) total FROM %i WHERE trashed_at IS NULL GROUP BY status',
+                'SELECT status, COUNT(*) total FROM %i WHERE trashed_at IS NULL AND merged_into_ticket_id IS NULL GROUP BY status',
                 $table
             ), OBJECT_K);
         }
@@ -886,6 +937,7 @@ final class Guru_Support_Desk_DB {
             $out['needs_reply'] = (int) $wpdb->get_var($wpdb->prepare(
                 "SELECT COUNT(*) FROM %i
                  WHERE trashed_at IS NULL
+                 AND merged_into_ticket_id IS NULL
                  AND agent_user_id = %d
                  AND status IN ('new','open')
                  AND waiting_since IS NOT NULL
@@ -895,7 +947,7 @@ final class Guru_Support_Desk_DB {
                 $needs_reply_hours
             ));
             $out['trash'] = (int) $wpdb->get_var($wpdb->prepare(
-                'SELECT COUNT(*) FROM %i WHERE trashed_at IS NOT NULL AND agent_user_id = %d',
+                'SELECT COUNT(*) FROM %i WHERE trashed_at IS NOT NULL AND merged_into_ticket_id IS NULL AND agent_user_id = %d',
                 $table,
                 $agent_user_id
             ));
@@ -903,6 +955,7 @@ final class Guru_Support_Desk_DB {
             $out['needs_reply'] = (int) $wpdb->get_var($wpdb->prepare(
                 "SELECT COUNT(*) FROM %i
                  WHERE trashed_at IS NULL
+                 AND merged_into_ticket_id IS NULL
                  AND status IN ('new','open')
                  AND waiting_since IS NOT NULL
                  AND waiting_since <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL %d HOUR)",
@@ -910,7 +963,7 @@ final class Guru_Support_Desk_DB {
                 $needs_reply_hours
             ));
             $out['trash'] = (int) $wpdb->get_var($wpdb->prepare(
-                'SELECT COUNT(*) FROM %i WHERE trashed_at IS NOT NULL',
+                'SELECT COUNT(*) FROM %i WHERE trashed_at IS NOT NULL AND merged_into_ticket_id IS NULL',
                 $table
             ));
         }
@@ -918,24 +971,244 @@ final class Guru_Support_Desk_DB {
         return $out;
     }
 
-    public static function query_tickets($filter = 'working', $search = '', $page = 1, $per_page = 20, $agent_user_id = 0) {
+
+    public static function add_activity($event_type, $message, $data = array()) {
+        global $wpdb;
+        $data = wp_parse_args($data, array(
+            'actor_user_id' => get_current_user_id(),
+            'ticket_id' => 0,
+            'ticket_number' => '',
+            'customer_user_id' => 0,
+            'customer_name' => '',
+            'customer_email' => '',
+            'old_value' => '',
+            'new_value' => '',
+            'metadata' => array(),
+        ));
+        $metadata = is_array($data['metadata']) ? $data['metadata'] : array('value' => $data['metadata']);
+
+        return (bool) $wpdb->insert(
+            self::activity_table(),
+            array(
+                'event_type' => sanitize_key($event_type),
+                'actor_user_id' => absint($data['actor_user_id']),
+                'ticket_id' => absint($data['ticket_id']),
+                'ticket_number' => sanitize_text_field($data['ticket_number']),
+                'customer_user_id' => absint($data['customer_user_id']),
+                'customer_name' => sanitize_text_field($data['customer_name']),
+                'customer_email' => sanitize_email($data['customer_email']),
+                'old_value' => sanitize_text_field((string) $data['old_value']),
+                'new_value' => sanitize_text_field((string) $data['new_value']),
+                'message' => sanitize_text_field($message),
+                'metadata' => $metadata ? wp_json_encode($metadata) : null,
+                'created_at' => self::now(),
+            ),
+            array('%s','%d','%d','%s','%d','%s','%s','%s','%s','%s','%s','%s')
+        );
+    }
+
+    public static function query_activity($criteria = array(), $page = 1, $per_page = 30) {
+        global $wpdb;
+        $criteria = wp_parse_args($criteria, array(
+            'actor_user_id' => 0,
+            'event_type' => '',
+            'search' => '',
+            'date_from' => '',
+            'date_to' => '',
+        ));
+        $where = array('1=1');
+        $args = array();
+        if ($criteria['actor_user_id']) {
+            $where[] = 'actor_user_id = %d';
+            $args[] = absint($criteria['actor_user_id']);
+        }
+        if ($criteria['event_type']) {
+            $where[] = 'event_type = %s';
+            $args[] = sanitize_key($criteria['event_type']);
+        }
+        if ($criteria['search'] !== '') {
+            $like = '%' . $wpdb->esc_like($criteria['search']) . '%';
+            $where[] = '(ticket_number LIKE %s OR customer_name LIKE %s OR customer_email LIKE %s OR message LIKE %s)';
+            array_push($args, $like, $like, $like, $like);
+        }
+        if ($criteria['date_from']) {
+            $where[] = 'created_at >= %s';
+            $args[] = get_gmt_from_date($criteria['date_from'] . ' 00:00:00');
+        }
+        if ($criteria['date_to']) {
+            $where[] = 'created_at <= %s';
+            $args[] = get_gmt_from_date($criteria['date_to'] . ' 23:59:59');
+        }
+
+        $table = self::activity_table();
+        $actor_user_id = absint($criteria['actor_user_id']);
+        $event_type = sanitize_key($criteria['event_type']);
+        $search = sanitize_text_field($criteria['search']);
+        $search_like = $search !== '' ? '%' . $wpdb->esc_like($search) . '%' : '';
+        $date_from = $criteria['date_from'] ? get_gmt_from_date($criteria['date_from'] . ' 00:00:00') : '';
+        $date_to = $criteria['date_to'] ? get_gmt_from_date($criteria['date_to'] . ' 23:59:59') : '';
+
+        $total = (int) $wpdb->get_var($wpdb->prepare(
+            'SELECT COUNT(*) FROM %i
+             WHERE (%d = 0 OR actor_user_id = %d)
+               AND (%s = %s OR event_type = %s)
+               AND (%s = %s OR ticket_number LIKE %s OR customer_name LIKE %s OR customer_email LIKE %s OR message LIKE %s)
+               AND (%s = %s OR created_at >= %s)
+               AND (%s = %s OR created_at <= %s)',
+            $table,
+            $actor_user_id,
+            $actor_user_id,
+            $event_type,
+            '',
+            $event_type,
+            $search,
+            '',
+            $search_like,
+            $search_like,
+            $search_like,
+            $search_like,
+            $date_from,
+            '',
+            $date_from,
+            $date_to,
+            '',
+            $date_to
+        ));
+
+        $per_page = max(1, min(100, (int) $per_page));
+        $pages = max(1, (int) ceil($total / $per_page));
+        $page = max(1, min($pages, (int) $page));
+        $offset = ($page - 1) * $per_page;
+
+        $items = $wpdb->get_results($wpdb->prepare(
+            'SELECT * FROM %i
+             WHERE (%d = 0 OR actor_user_id = %d)
+               AND (%s = %s OR event_type = %s)
+               AND (%s = %s OR ticket_number LIKE %s OR customer_name LIKE %s OR customer_email LIKE %s OR message LIKE %s)
+               AND (%s = %s OR created_at >= %s)
+               AND (%s = %s OR created_at <= %s)
+             ORDER BY created_at DESC, id DESC
+             LIMIT %d OFFSET %d',
+            $table,
+            $actor_user_id,
+            $actor_user_id,
+            $event_type,
+            '',
+            $event_type,
+            $search,
+            '',
+            $search_like,
+            $search_like,
+            $search_like,
+            $search_like,
+            $date_from,
+            '',
+            $date_from,
+            $date_to,
+            '',
+            $date_to,
+            $per_page,
+            $offset
+        ));
+
+        return array('items'=>$items,'total'=>$total,'pages'=>$pages,'page'=>$page);
+    }
+
+    public static function activity_event_types() {
+        global $wpdb;
+        return array_values(array_filter(array_map('sanitize_key', (array) $wpdb->get_col(
+            $wpdb->prepare('SELECT DISTINCT event_type FROM %i ORDER BY event_type ASC', self::activity_table())
+        ))));
+    }
+
+    public static function query_tickets($filter = 'working', $search = '', $page = 1, $per_page = 20, $agent_user_id = 0, $criteria = array()) {
         global $wpdb;
         $table = self::tickets_table();
-        $where = array();
+        $where = array('merged_into_ticket_id IS NULL');
         $where_args = array();
         $agent_user_id = (int) $agent_user_id;
+        $criteria = wp_parse_args($criteria, array(
+            'status' => '',
+            'priority' => '',
+            'date_from' => '',
+            'date_to' => '',
+            'customer_user' => 0,
+            'customer_email' => '',
+        ));
 
         if ($agent_user_id) {
             $where[] = 'agent_user_id = %d';
             $where_args[] = $agent_user_id;
         }
 
-        if ('trash' === $filter) {
+        if ('customer' === $filter) {
+            $customer_user = absint($criteria['customer_user']);
+            $customer_email = sanitize_email($criteria['customer_email']);
+
+            if ($customer_user && $customer_email) {
+                $where[] = '(customer_user_id = %d OR customer_email = %s)';
+                $where_args[] = $customer_user;
+                $where_args[] = $customer_email;
+            } elseif ($customer_user) {
+                $where[] = 'customer_user_id = %d';
+                $where_args[] = $customer_user;
+            } elseif ($customer_email) {
+                $where[] = 'customer_email = %s';
+                $where_args[] = $customer_email;
+            } else {
+                $where[] = '1 = 0';
+            }
+
+            if ('trash' === $criteria['status']) {
+                $where[] = 'trashed_at IS NOT NULL';
+            } elseif (in_array($criteria['status'], array('new', 'open', 'pending', 'awaiting_reply', 'closed'), true)) {
+                $where[] = 'trashed_at IS NULL';
+                $where[] = 'status = %s';
+                $where_args[] = $criteria['status'];
+            }
+
+            if (in_array($criteria['priority'], array('urgent', 'high', 'normal', 'low'), true)) {
+                $where[] = 'priority = %s';
+                $where_args[] = $criteria['priority'];
+            }
+
+            if ($criteria['date_from']) {
+                $where[] = 'last_message_at >= %s';
+                $where_args[] = get_gmt_from_date($criteria['date_from'] . ' 00:00:00');
+                if ($criteria['date_to']) {
+                    $where[] = 'last_message_at <= %s';
+                    $where_args[] = get_gmt_from_date($criteria['date_to'] . ' 23:59:59');
+                } else {
+                    $where[] = 'last_message_at <= %s';
+                    $where_args[] = current_time('mysql', true);
+                }
+            }
+        } elseif ('trash' === $filter) {
             $where[] = 'trashed_at IS NOT NULL';
         } else {
             $where[] = 'trashed_at IS NULL';
             if ('working' === $filter) {
                 $where[] = "status IN ('new','open','pending','awaiting_reply')";
+
+                if (in_array($criteria['status'], array('new', 'open', 'pending', 'awaiting_reply'), true)) {
+                    $where[] = 'status = %s';
+                    $where_args[] = $criteria['status'];
+                }
+                if (in_array($criteria['priority'], array('urgent', 'high', 'normal', 'low'), true)) {
+                    $where[] = 'priority = %s';
+                    $where_args[] = $criteria['priority'];
+                }
+                if ($criteria['date_from']) {
+                    $where[] = 'last_message_at >= %s';
+                    $where_args[] = get_gmt_from_date($criteria['date_from'] . ' 00:00:00');
+                    if ($criteria['date_to']) {
+                        $where[] = 'last_message_at <= %s';
+                        $where_args[] = get_gmt_from_date($criteria['date_to'] . ' 23:59:59');
+                    } else {
+                        $where[] = 'last_message_at <= %s';
+                        $where_args[] = current_time('mysql', true);
+                    }
+                }
             } elseif (in_array($filter, array('new', 'open', 'pending', 'awaiting_reply', 'closed'), true)) {
                 $where[] = 'status = %s';
                 $where_args[] = $filter;
@@ -972,24 +1245,23 @@ final class Guru_Support_Desk_DB {
         $page = max(1, min((int) $page, $pages));
         $offset = ($page - 1) * (int) $per_page;
 
-        $order_args = array();
         if ('working' === $filter) {
-            $needs_reply_hours = max(1, (int) get_option('guru_support_needs_reply_hours', 24));
-            $urgent_hours = max($needs_reply_hours, (int) get_option('guru_support_urgent_hours', 48));
-            $order_sql = "CASE
-                WHEN status IN ('new','open') AND waiting_since IS NOT NULL AND waiting_since <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL %d HOUR) THEN 0
-                WHEN status IN ('new','open') AND waiting_since IS NOT NULL AND waiting_since <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL %d HOUR) THEN 1
-                WHEN status = 'new' AND waiting_since IS NOT NULL AND (staff_created = 1 OR last_message_at > created_at) THEN 2
-                WHEN status = 'open' AND waiting_since IS NOT NULL THEN 3
-                WHEN status = 'new' THEN 4
-                WHEN status = 'open' THEN 5
-                WHEN status = 'pending' THEN 6
-                WHEN status = 'awaiting_reply' THEN 7
-                ELSE 8
+            $order_sql = "CASE status
+                WHEN 'new' THEN 1
+                WHEN 'open' THEN 2
+                WHEN 'pending' THEN 3
+                WHEN 'awaiting_reply' THEN 4
+                ELSE 5
             END ASC,
-            CASE WHEN waiting_since IS NOT NULL THEN waiting_since ELSE '9999-12-31 23:59:59' END ASC,
-            last_message_at DESC";
-            $order_args = array($urgent_hours, $needs_reply_hours);
+            CASE priority
+                WHEN 'urgent' THEN 1
+                WHEN 'high' THEN 2
+                WHEN 'normal' THEN 3
+                WHEN 'low' THEN 4
+                ELSE 5
+            END ASC,
+            last_message_at DESC,
+            id DESC";
         } elseif ('needs_reply' === $filter) {
             $order_sql = 'waiting_since ASC';
         } else {
@@ -997,7 +1269,7 @@ final class Guru_Support_Desk_DB {
         }
 
         $query_sql = 'SELECT * FROM %i WHERE ' . $where_sql . ' ORDER BY ' . $order_sql . ' LIMIT %d OFFSET %d';
-        $query_args = array_merge(array($table), $where_args, $order_args, array((int) $per_page, $offset));
+        $query_args = array_merge(array($table), $where_args, array((int) $per_page, $offset));
 
         // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Query contains only plugin-controlled clauses and placeholders.
         $rows = $wpdb->get_results($wpdb->prepare($query_sql, $query_args));
@@ -1093,7 +1365,11 @@ final class Guru_Support_Desk_DB {
         }
 
         return $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM %i WHERE customer_user_id = %d AND trashed_at IS NULL ORDER BY last_message_at DESC",
+            "SELECT * FROM %i
+             WHERE customer_user_id = %d
+               AND trashed_at IS NULL
+               AND merged_into_ticket_id IS NULL
+             ORDER BY last_message_at DESC",
             $table,
             $user_id
         ));
@@ -1107,7 +1383,7 @@ final class Guru_Support_Desk_DB {
         $per_page = max(1, (int) $per_page);
 
         $count = (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(*) FROM %i WHERE customer_user_id = %d AND trashed_at IS NULL",
+            "SELECT COUNT(*) FROM %i WHERE customer_user_id = %d AND trashed_at IS NULL AND merged_into_ticket_id IS NULL",
             $table,
             $user_id
         ));
@@ -1118,7 +1394,7 @@ final class Guru_Support_Desk_DB {
 
         $items = $wpdb->get_results($wpdb->prepare(
             "SELECT * FROM %i
-             WHERE customer_user_id = %d AND trashed_at IS NULL
+             WHERE customer_user_id = %d AND trashed_at IS NULL AND merged_into_ticket_id IS NULL
              ORDER BY last_message_at DESC, id DESC
              LIMIT %d OFFSET %d",
             $table,
@@ -1141,26 +1417,285 @@ final class Guru_Support_Desk_DB {
         }
         global $wpdb;
         return $wpdb->get_row($wpdb->prepare(
-            'SELECT * FROM %i WHERE ticket_number = %s AND customer_user_id = %d AND trashed_at IS NULL',
+            'SELECT * FROM %i WHERE ticket_number = %s AND customer_user_id = %d AND trashed_at IS NULL AND merged_into_ticket_id IS NULL',
             self::tickets_table(),
             $ticket_number,
             $user_id
         ));
     }
 
-    public static function trash_ticket($ticket_id, $user_id) {
-        return self::update_ticket($ticket_id, array(
-            'trashed_at' => self::now(),
-            'trashed_by' => (int) $user_id,
+
+    public static function merge_candidates($source_ticket_id, $search = '') {
+        global $wpdb;
+
+        $source = self::get_ticket((int) $source_ticket_id);
+        if (!$source || $source->trashed_at || !empty($source->merged_into_ticket_id)) {
+            return array();
+        }
+
+        $where = array('id <> %d', 'trashed_at IS NULL', 'merged_into_ticket_id IS NULL');
+        $args = array((int) $source->id);
+
+        if ((int) $source->customer_user_id && $source->customer_email) {
+            $where[] = '(customer_user_id = %d OR LOWER(customer_email) = LOWER(%s))';
+            $args[] = (int) $source->customer_user_id;
+            $args[] = sanitize_email($source->customer_email);
+        } elseif ((int) $source->customer_user_id) {
+            $where[] = 'customer_user_id = %d';
+            $args[] = (int) $source->customer_user_id;
+        } else {
+            $where[] = 'LOWER(customer_email) = LOWER(%s)';
+            $args[] = sanitize_email($source->customer_email);
+        }
+
+        $search = sanitize_text_field($search);
+        if ($search !== '') {
+            $like = '%' . $wpdb->esc_like($search) . '%';
+            $where[] = '(ticket_number LIKE %s OR subject LIKE %s)';
+            $args[] = $like;
+            $args[] = $like;
+        }
+
+        $sql = 'SELECT id, ticket_number, subject, status, priority, last_message_at, agent_user_id
+                FROM %i WHERE ' . implode(' AND ', $where) . '
+                ORDER BY last_message_at DESC, id DESC';
+        $query_args = array_merge(array(self::tickets_table()), $args);
+
+        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Fixed plugin clauses with prepared values.
+        return $wpdb->get_results($wpdb->prepare($sql, $query_args)) ?: array();
+    }
+
+    public static function same_merge_customer($source, $destination) {
+        if (!$source || !$destination) {
+            return false;
+        }
+
+        $source_user = (int) $source->customer_user_id;
+        $destination_user = (int) $destination->customer_user_id;
+        if ($source_user && $destination_user && $source_user === $destination_user) {
+            return true;
+        }
+
+        $source_email = strtolower((string) sanitize_email($source->customer_email));
+        $destination_email = strtolower((string) sanitize_email($destination->customer_email));
+        return $source_email && $destination_email && $source_email === $destination_email;
+    }
+
+    public static function merge_tickets($source_ticket_id, $destination_ticket_id, $actor_user_id) {
+        global $wpdb;
+
+        $source_ticket_id = (int) $source_ticket_id;
+        $destination_ticket_id = (int) $destination_ticket_id;
+        $actor_user_id = (int) $actor_user_id;
+
+        if (!$source_ticket_id || !$destination_ticket_id || $source_ticket_id === $destination_ticket_id) {
+            return new WP_Error('invalid_merge', __('Choose a different ticket to merge into.', 'guru-support-desk'));
+        }
+
+        $source = self::get_ticket($source_ticket_id);
+        $destination = self::get_ticket($destination_ticket_id);
+        if (!$source || !$destination) {
+            return new WP_Error('missing_ticket', __('One of the selected tickets could not be found.', 'guru-support-desk'));
+        }
+        if ($source->trashed_at || $destination->trashed_at) {
+            return new WP_Error('trashed_ticket', __('Tickets in Trash cannot be merged.', 'guru-support-desk'));
+        }
+        if (!empty($source->merged_into_ticket_id) || !empty($destination->merged_into_ticket_id)) {
+            return new WP_Error('already_merged', __('An already merged ticket cannot be used for this merge.', 'guru-support-desk'));
+        }
+        if (!self::same_merge_customer($source, $destination)) {
+            return new WP_Error('different_customer', __('Free ticket merging is limited to tickets from the same customer or email address.', 'guru-support-desk'));
+        }
+
+        $source_ccs = self::get_ticket_ccs($source_ticket_id);
+        $agent = $actor_user_id ? get_user_by('id', $actor_user_id) : false;
+        $destination_number = preg_replace('/^GS-/i', '', (string) $destination->ticket_number);
+        $divider_text = sprintf(
+            /* translators: 1: Source ticket number, 2: Source ticket subject, 3: Destination ticket number without the GS- prefix. */
+            __('Ticket %1$s "%2$s" was merged into this ticket [%3$s].', 'guru-support-desk'),
+            $source->ticket_number,
+            $source->subject,
+            $destination_number
+        );
+
+        $wpdb->query('START TRANSACTION');
+
+        $divider = self::add_message(array(
+            'ticket_id' => $destination_ticket_id,
+            'direction' => 'internal',
+            'author_type' => 'note',
+            'agent_user_id' => $actor_user_id ?: null,
+            'sender_name' => $agent instanceof WP_User ? $agent->display_name : __('Guru Support Desk', 'guru-support-desk'),
+            'sender_email' => $agent instanceof WP_User ? $agent->user_email : '',
+            'body_html' => '<p><strong>' . esc_html($divider_text) . '</strong></p>',
+            'body_text' => $divider_text,
+            'send_status' => 'internal',
+            'created_at' => $source->created_at ?: self::now(),
         ));
+        if (is_wp_error($divider)) {
+            $wpdb->query('ROLLBACK');
+            return $divider;
+        }
+
+        if (false === $wpdb->update(self::messages_table(), array('ticket_id' => $destination_ticket_id), array('ticket_id' => $source_ticket_id))) {
+            $wpdb->query('ROLLBACK');
+            return new WP_Error('merge_messages', __('Could not merge the ticket conversation.', 'guru-support-desk'));
+        }
+
+        if (false === $wpdb->update(self::attachments_table(), array('ticket_id' => $destination_ticket_id), array('ticket_id' => $source_ticket_id))) {
+            $wpdb->query('ROLLBACK');
+            return new WP_Error('merge_attachments', __('Could not merge the ticket attachments.', 'guru-support-desk'));
+        }
+
+        foreach ($source_ccs as $cc) {
+            $wpdb->query($wpdb->prepare(
+                "INSERT IGNORE INTO %i (ticket_id, name, email, created_at, updated_at)
+                 VALUES (%d, %s, %s, %s, %s)",
+                self::ticket_ccs_table(),
+                $destination_ticket_id,
+                (string) $cc->name,
+                (string) $cc->email,
+                (string) $cc->created_at,
+                self::now()
+            ));
+        }
+        $wpdb->delete(self::ticket_ccs_table(), array('ticket_id' => $source_ticket_id));
+
+        $now = self::now();
+        if (false === $wpdb->update(
+            self::tickets_table(),
+            array(
+                'merged_into_ticket_id' => $destination_ticket_id,
+                'merged_at' => $now,
+                'merged_by' => $actor_user_id,
+                'updated_at' => $now,
+                'waiting_since' => null,
+            ),
+            array('id' => $source_ticket_id)
+        )) {
+            $wpdb->query('ROLLBACK');
+            return new WP_Error('merge_source', __('Could not finalize the source ticket merge.', 'guru-support-desk'));
+        }
+
+        if (false === $wpdb->update(
+            self::tickets_table(),
+            array('updated_at' => $now, 'last_message_at' => $now),
+            array('id' => $destination_ticket_id)
+        )) {
+            $wpdb->query('ROLLBACK');
+            return new WP_Error('merge_destination', __('Could not update the destination ticket.', 'guru-support-desk'));
+        }
+
+        $wpdb->query('COMMIT');
+
+        return array(
+            'source' => self::get_ticket($source_ticket_id),
+            'destination' => self::get_ticket($destination_ticket_id),
+        );
+    }
+
+    public static function merged_chain_ids($ticket_id) {
+        global $wpdb;
+
+        $ticket_id = (int) $ticket_id;
+        if (!$ticket_id) {
+            return array();
+        }
+
+        $ticket = self::get_ticket($ticket_id);
+        if (!$ticket) {
+            return array();
+        }
+
+        $root_id = (int) $ticket->id;
+        $seen = array();
+
+        while (!empty($ticket->merged_into_ticket_id) && !isset($seen[$root_id])) {
+            $seen[$root_id] = true;
+            $parent = self::get_ticket((int) $ticket->merged_into_ticket_id);
+            if (!$parent) {
+                break;
+            }
+            $ticket = $parent;
+            $root_id = (int) $ticket->id;
+        }
+
+        $ids = array($root_id);
+        $queue = array($root_id);
+        $seen = array($root_id => true);
+
+        while ($queue) {
+            $parent_id = array_shift($queue);
+            $children = array_map('intval', (array) $wpdb->get_col($wpdb->prepare(
+                'SELECT id FROM %i WHERE merged_into_ticket_id = %d ORDER BY id ASC',
+                self::tickets_table(),
+                $parent_id
+            )));
+
+            foreach ($children as $child_id) {
+                if (!$child_id || isset($seen[$child_id])) {
+                    continue;
+                }
+                $seen[$child_id] = true;
+                $ids[] = $child_id;
+                $queue[] = $child_id;
+            }
+        }
+
+        return $ids;
+    }
+
+    public static function trash_ticket($ticket_id, $user_id) {
+        global $wpdb;
+
+        $ids = self::merged_chain_ids($ticket_id);
+        if (!$ids) {
+            return false;
+        }
+
+        $now = self::now();
+        foreach ($ids as $id) {
+            if (false === $wpdb->update(
+                self::tickets_table(),
+                array(
+                    'trashed_at' => $now,
+                    'trashed_by' => (int) $user_id,
+                    'updated_at' => $now,
+                ),
+                array('id' => (int) $id)
+            )) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public static function restore_ticket($ticket_id) {
-        return self::update_ticket($ticket_id, array(
-            'trashed_at' => null,
-            'trashed_by' => null,
-            'imap_cleanup_pending' => 0,
-        ));
+        global $wpdb;
+
+        $ids = self::merged_chain_ids($ticket_id);
+        if (!$ids) {
+            return false;
+        }
+
+        $now = self::now();
+        foreach ($ids as $id) {
+            if (false === $wpdb->update(
+                self::tickets_table(),
+                array(
+                    'trashed_at' => null,
+                    'trashed_by' => null,
+                    'imap_cleanup_pending' => 0,
+                    'updated_at' => $now,
+                ),
+                array('id' => (int) $id)
+            )) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static function retire_ticket_number($ticket) {
@@ -1209,23 +1744,40 @@ final class Guru_Support_Desk_DB {
 
     public static function delete_ticket_permanently($ticket_id) {
         global $wpdb;
-        $ticket_id = (int) $ticket_id;
-        $ticket = self::get_ticket($ticket_id);
-        if (!$ticket) {
+
+        $ids = self::merged_chain_ids($ticket_id);
+        if (!$ids) {
             return false;
         }
-        foreach (self::get_ticket_attachments($ticket_id) as $attachment) {
-            Guru_Support_Desk_Core::delete_attachment_file($attachment);
+
+        $tickets = array();
+        foreach ($ids as $id) {
+            $ticket = self::get_ticket((int) $id);
+            if ($ticket) {
+                $tickets[(int) $id] = $ticket;
+            }
         }
-        $wpdb->delete(self::attachments_table(), array('ticket_id' => $ticket_id));
-        $wpdb->delete(self::messages_table(), array('ticket_id' => $ticket_id));
-        $wpdb->delete(self::ticket_ccs_table(), array('ticket_id' => $ticket_id));
-        $deleted = $wpdb->delete(self::tickets_table(), array('id' => $ticket_id));
-        if (false !== $deleted) {
-            self::retire_ticket_number($ticket);
-            return true;
+
+        foreach ($ids as $id) {
+            foreach (self::get_ticket_attachments((int) $id) as $attachment) {
+                Guru_Support_Desk_Core::delete_attachment_file($attachment);
+            }
+            $wpdb->delete(self::attachments_table(), array('ticket_id' => (int) $id));
+            $wpdb->delete(self::messages_table(), array('ticket_id' => (int) $id));
+            $wpdb->delete(self::ticket_ccs_table(), array('ticket_id' => (int) $id));
         }
-        return false;
+
+        foreach (array_reverse($ids) as $id) {
+            $deleted = $wpdb->delete(self::tickets_table(), array('id' => (int) $id));
+            if (false === $deleted) {
+                return false;
+            }
+            if (isset($tickets[(int) $id])) {
+                self::retire_ticket_number($tickets[(int) $id]);
+            }
+        }
+
+        return true;
     }
 
     public static function trashed_ticket_ids($agent_user_id = 0) {
@@ -1234,24 +1786,40 @@ final class Guru_Support_Desk_DB {
 
         if ($agent_user_id) {
             return array_map('intval', $wpdb->get_col($wpdb->prepare(
-                'SELECT id FROM %i WHERE trashed_at IS NOT NULL AND agent_user_id = %d ORDER BY id ASC',
+                'SELECT id FROM %i WHERE trashed_at IS NOT NULL AND merged_into_ticket_id IS NULL AND agent_user_id = %d ORDER BY id ASC',
                 self::tickets_table(),
                 $agent_user_id
             )));
         }
 
         return array_map('intval', $wpdb->get_col($wpdb->prepare(
-            'SELECT id FROM %i WHERE trashed_at IS NOT NULL ORDER BY id ASC',
+            'SELECT id FROM %i WHERE trashed_at IS NOT NULL AND merged_into_ticket_id IS NULL ORDER BY id ASC',
             self::tickets_table()
         )));
     }
 
-    public static function customer_rows($search = '') {
+    public static function customer_rows($search = '', $customer_user_ids = null, $agent_user_id = 0) {
         global $wpdb;
 
         $tickets = self::tickets_table();
-        $where = 'WHERE 1=1';
+        $where = 'WHERE t.merged_into_ticket_id IS NULL';
         $args = array();
+
+        $agent_user_id = absint($agent_user_id);
+        if ($agent_user_id) {
+            $where .= ' AND t.agent_user_id = %d';
+            $args[] = $agent_user_id;
+        }
+
+        if (is_array($customer_user_ids)) {
+            $customer_user_ids = array_values(array_filter(array_map('absint', $customer_user_ids)));
+            if (!$customer_user_ids) {
+                return array();
+            }
+            $placeholders = implode(',', array_fill(0, count($customer_user_ids), '%d'));
+            $where .= ' AND t.customer_user_id IN (' . $placeholders . ')';
+            $args = array_merge($args, $customer_user_ids);
+        }
 
         if ($search !== '') {
             $like = '%' . $wpdb->esc_like($search) . '%';
@@ -1433,7 +2001,7 @@ final class Guru_Support_Desk_DB {
         global $wpdb;
 
         return $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM %i WHERE status = 'new' AND staff_created = 0 AND trashed_at IS NULL AND auto_reply_sent_at IS NULL ORDER BY id ASC LIMIT %d",
+            "SELECT * FROM %i WHERE status = 'new' AND staff_created = 0 AND trashed_at IS NULL AND merged_into_ticket_id IS NULL AND auto_reply_sent_at IS NULL ORDER BY id ASC LIMIT %d",
             self::tickets_table(),
             max(1, (int) $limit)
         ));
@@ -1467,7 +2035,7 @@ final class Guru_Support_Desk_DB {
         global $wpdb;
 
         return (int) $wpdb->get_var($wpdb->prepare(
-            'SELECT COUNT(*) FROM %i WHERE agent_user_id = %d',
+            'SELECT COUNT(*) FROM %i WHERE agent_user_id = %d AND merged_into_ticket_id IS NULL',
             self::tickets_table(),
             (int) $agent_id
         ));
@@ -1477,7 +2045,7 @@ final class Guru_Support_Desk_DB {
         global $wpdb;
 
         return $wpdb->query($wpdb->prepare(
-            'UPDATE %i SET agent_user_id = %d, updated_at = %s WHERE agent_user_id = %d',
+            'UPDATE %i SET agent_user_id = %d, updated_at = %s WHERE agent_user_id = %d AND merged_into_ticket_id IS NULL',
             self::tickets_table(),
             (int) $to_agent_id,
             self::now(),
@@ -1495,7 +2063,7 @@ final class Guru_Support_Desk_DB {
         }
 
         $tickets = self::tickets_table();
-        $where = array('trashed_at IS NULL');
+        $where = array('trashed_at IS NULL', 'merged_into_ticket_id IS NULL');
         $args = array();
 
         if ($user_id && $email) {

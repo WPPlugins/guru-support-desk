@@ -4,6 +4,7 @@
     const cfg = window.GuruSupportAdmin || {};
     const $content = $('#gs-content');
     const $notice = $('#gs-notice');
+    let currentDeskUrl = window.location.href;
 
     function notice(message, ok) {
         $notice.removeClass('is-error is-success')
@@ -27,7 +28,7 @@
         const callback = confirmCallback;
 
         confirmCallback = null;
-        $modal.prop('hidden', true).attr('aria-hidden', 'true');
+        $modal.prop('hidden', true).attr('aria-hidden', 'true').removeClass('gs-unsaved-confirm');
         $('body').removeClass('gs-confirm-open');
 
         if (confirmOpener && document.contains(confirmOpener)) {
@@ -40,9 +41,10 @@
         }
     }
 
-    function confirmAction(message, label, destructive, callback) {
+    function confirmAction(message, label, destructive, callback, title, cancelLabel) {
         const $modal = $('#gs-confirm-modal');
         const $button = $modal.find('.gs-confirm-ok');
+        const $cancel = $modal.find('.gs-confirm-cancel');
 
         if (!$modal.length) {
             callback();
@@ -51,8 +53,11 @@
 
         confirmCallback = callback;
         confirmOpener = document.activeElement;
-        $modal.find('#gs-confirm-title').text(cfg.confirmTitle || 'Please Confirm');
+        const modalTitle = title || cfg.confirmTitle || 'Please Confirm';
+        $modal.find('#gs-confirm-title').text(modalTitle);
+        $modal.toggleClass('gs-unsaved-confirm', modalTitle === (cfg.unsavedTitle || 'Unsaved Changes'));
         $modal.find('#gs-confirm-message').text(message || '');
+        $cancel.text(cancelLabel || 'Cancel');
         $button
             .text(label || 'Confirm')
             .removeClass('button-primary gs-button-danger')
@@ -219,7 +224,11 @@
         return {
             filter: $('.gs-filter.is-active').data('filter') || params.get('filter') || 'working',
             search: $search.length ? ($search.val() || '') : (params.get('search') || ''),
-            paged: $currentPage.length ? ($currentPage.data('page') || 1) : (params.get('paged') || 1)
+            paged: $currentPage.length ? ($currentPage.data('page') || 1) : (params.get('paged') || 1),
+            queue_status: $('.gs-working-filters [name="queue_status"]').val() || params.get('queue_status') || '',
+            priority: $('.gs-working-filters [name="priority"]').val() || params.get('priority') || '',
+            date_from: $('.gs-working-filters [name="date_from"]').val() || params.get('date_from') || '',
+            date_to: $('.gs-working-filters [name="date_to"]').val() || params.get('date_to') || ''
         };
     }
 
@@ -1250,7 +1259,7 @@
 
         $button.text(mode === 'note' ? ($button.data('note-label') || 'Save') : ($button.data('reply-label') || 'Send Reply'));
         $('.gs-agent-attachment-row').prop('hidden', mode === 'note');
-        $('.gs-reply-close-actions').prop('hidden', mode === 'note');
+        $('.gs-send-reply-close').prop('hidden', mode === 'note');
         $('.gs-reply-recipients').prop('hidden', mode === 'note');
         if (mode === 'note') {
             $('.gs-add-cc-form').prop('hidden', true);
@@ -1258,6 +1267,7 @@
         $card.toggleClass('is-note-mode', mode === 'note');
         refreshCcToggle();
         updateCloseActionState();
+        updatePrioritySaveState();
     }
 
     function updateTicketViewState(data) {
@@ -1299,6 +1309,7 @@
             }
         });
         history.pushState(params, '', url.toString());
+        currentDeskUrl = url.toString();
     }
 
     function tabErrorMessage(tab, xhr, data) {
@@ -1333,8 +1344,85 @@
         return parts.join(' | ');
     }
 
-    function loadTab(tab, args, push, scrollTop, autoRefresh) {
+
+    function composerHasUnsavedChanges() {
+        if (!$content.find('.gs-reply-card').length) {
+            return false;
+        }
+
+        const html = editorValue('gs-agent-reply');
+        if (html) {
+            const $test = $('<div>').html(html);
+            const text = ($test.text() || '').replace(/\u00a0/g, ' ').trim();
+            if (text || $test.find('img, video, audio, iframe, object, embed').length) {
+                return true;
+            }
+        }
+
+        const input = document.getElementById('gs-agent-attachments');
+        return !!(input && input.files && input.files.length);
+    }
+
+    function confirmUnsavedChanges(callback) {
+        const noteMode = $('#gs-composer-mode').val() === 'note';
+        const message = noteMode
+            ? (cfg.unsavedNoteMessage || 'You have an unsaved note. Leave this ticket and discard it?')
+            : (cfg.unsavedReplyMessage || 'You have an unsaved reply. Leave this ticket and discard it?');
+
+        confirmAction(
+            message,
+            cfg.unsavedLeave || 'Leave Ticket',
+            parseInt(cfg.frontendAgent || 0, 10) === 1,
+            callback,
+            cfg.unsavedTitle || 'Unsaved Changes',
+            cfg.unsavedStay || 'Stay on Ticket'
+        );
+    }
+
+
+    function elevateFrontendModals() {
+        if (parseInt(cfg.frontendAgent || 0, 10) !== 1) {
+            return;
+        }
+
+        let $root = $('#gs-agent-modal-root');
+        if (!$root.length) {
+            $root = $('<div>', {
+                id: 'gs-agent-modal-root',
+                class: 'guru-support-agent-desk gs-agent-modal-root'
+            }).appendTo(document.body);
+        }
+
+        [
+            '#gs-confirm-modal',
+            '#gs-auto-refresh-modal',
+            '#gs-merge-modal',
+            '#gs-add-ticket-modal',
+            '#gs-customer-tickets-modal',
+            '#gs-agent-disable-modal'
+        ].forEach(function (selector) {
+            const $modal = $(selector);
+            if ($modal.length && !$modal.parent().is($root)) {
+                $modal.appendTo($root);
+            }
+        });
+    }
+
+    function loadTab(tab, args, push, scrollTop, autoRefresh, bypassUnsaved) {
         args = args || {};
+
+        if (!bypassUnsaved && composerHasUnsavedChanges()) {
+            confirmUnsavedChanges(function () {
+                clearEditor('gs-agent-reply');
+                const input = document.getElementById('gs-agent-attachments');
+                if (input) {
+                    input.value = '';
+                }
+                loadTab(tab, args, push, scrollTop, autoRefresh, true);
+            });
+            return;
+        }
+
         if (autoRefresh) {
             showAutoRefreshModal();
         }
@@ -1349,6 +1437,7 @@
 
             destroyEditors();
             $content.html(res.data.html).attr('data-tab', tab);
+            elevateFrontendModals();
             $('.gs-tab').removeClass('is-active');
             $('.gs-tab[data-tab="' + tab + '"]').addClass('is-active');
 
@@ -1373,7 +1462,8 @@
             }
             if (scrollTop) {
                 const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                $('html, body').stop(true).animate({scrollTop: 0}, reducedMotion ? 0 : 350);
+                const contentTop = $content.length ? Math.max(0, $content.offset().top) : 0;
+                $('html, body').stop(true).animate({scrollTop: contentTop}, reducedMotion ? 0 : 350);
             }
         }).fail(function (xhr) {
             notice(tabErrorMessage(tab, xhr), false);
@@ -1422,10 +1512,15 @@
                 return;
             }
 
+            const listArgs = ticketListArgs();
             ticketTableSearchRequest = ajax('guru_support_ticket_search', {
                 filter: filter,
                 search: term,
-                paged: 1
+                paged: 1,
+                queue_status: listArgs.queue_status,
+                priority: listArgs.priority,
+                date_from: listArgs.date_from,
+                date_to: listArgs.date_to
             });
 
             ticketTableSearchRequest.done(function (res) {
@@ -1678,11 +1773,25 @@
         loadTab($(this).data('tab'), {}, true);
     });
 
+    $(document).on('click', '.gs-customers-button', function () {
+        loadTab('customers', {}, true, true);
+    });
+
     $(document).on('click', '.gs-settings-tab', function () {
         loadTab('settings', {section: $(this).data('section') || 'general'}, true);
     });
 
-    $(document).on('click', '.gs-filter', function () {
+    
+    $(document).on('change input', '.gs-working-filters [name="date_from"]', function () {
+        const $to = $('.gs-working-filters [name="date_to"]');
+        const hasFrom = !!$(this).val();
+        $to.prop('disabled', !hasFrom);
+        if (!hasFrom) {
+            $to.val('');
+        }
+    });
+
+$(document).on('click', '.gs-filter', function () {
         loadTab('tickets', {filter: $(this).data('filter')}, true);
     });
 
@@ -1727,18 +1836,17 @@
     });
 
     $(document).on('click', '.gs-page', function () {
-        loadTab('tickets', {
-            filter: $('.gs-filter.is-active').data('filter') || 'working',
-            search: $('.gs-ticket-search input[type="search"]').val() || '',
-            paged: $(this).data('page')
-        }, true);
+        const args = ticketListArgs();
+        args.paged = $(this).data('page');
+        loadTab('tickets', args, true);
     });
 
     $(document).on('click', '.gs-ticket-link', function () {
         loadTab('tickets', {ticket: $(this).data('ticket')}, true, true);
     });
 
-    $(document).on('click', '.gs-customer-link', function () {
+    $(document).on('click', '.gs-customer-link', function (e) {
+        e.preventDefault();
         loadTab('customers', {
             customer_user: $(this).data('user') || 0,
             customer_email: $(this).data('email') || ''
@@ -1747,6 +1855,19 @@
 
     $(document).on('click', '.gs-back-customers', function () {
         loadTab('customers', {}, true);
+    });
+
+    $(document).on('click', '.gs-customer-ticket-page', function () {
+        const $form = $content.find('.gs-customer-ticket-filters');
+        loadTab('customers', {
+            customer_user: $(this).data('user') || 0,
+            customer_email: $(this).data('email') || '',
+            queue_status: $form.find('[name="queue_status"]').val() || '',
+            priority: $form.find('[name="priority"]').val() || '',
+            date_from: $form.find('[name="date_from"]').val() || '',
+            date_to: $form.find('[name="date_to"]').val() || '',
+            paged: $(this).data('page') || 1
+        }, true);
     });
 
     $(document).on('click', '.gs-back-tickets', function () {
@@ -1813,12 +1934,68 @@
     });
 
     $(document).on('change', '#gs-composer-mode', refreshComposer);
+    $(document).on('change', '.gs-ticket-priority', updatePrioritySaveState);
+
+    $(document).on('click', '.gs-priority-save', function () {
+        const $button = $(this);
+        if ($button.prop('hidden') || $('#gs-composer-mode').val() === 'note') {
+            return;
+        }
+
+        setBusy($button, true);
+        ajax('guru_support_priority', {
+            ticket: $button.data('ticket'),
+            priority: ticketPriority()
+        }).done(function (res) {
+            if (!res.success) {
+                notice((res.data && res.data.message) || 'Ticket priority could not be saved.', false);
+                return;
+            }
+
+            markPrioritySaved(res.data.priority || ticketPriority());
+            if (res.data.stateHtml) {
+                $('.gs-ticket-state').replaceWith(res.data.stateHtml);
+            }
+            notice(res.data.message || 'Ticket priority saved.', true);
+        }).fail(function () {
+            notice('Ticket priority could not be saved.', false);
+        }).always(function () {
+            setBusy($button, false);
+            updatePrioritySaveState();
+        });
+    });
 
     $(document).on('input change keyup', '#gs-agent-reply', updateCloseActionState);
 
     $(document).on('click', '#wp-gs-agent-reply-wrap .wp-switch-editor', function () {
         window.setTimeout(updateCloseActionState, 0);
     });
+
+    function ticketPriority() {
+        return $('.gs-ticket-priority').val() || 'normal';
+    }
+
+    function updatePrioritySaveState() {
+        const $priority = $('.gs-ticket-priority');
+        const $save = $('.gs-priority-save');
+        if (!$priority.length || !$save.length) {
+            return;
+        }
+
+        const replyMode = $('#gs-composer-mode').val() !== 'note';
+        const saved = String($priority.attr('data-saved-priority') || 'normal');
+        $save.prop('hidden', !replyMode || String($priority.val() || 'normal') === saved);
+    }
+
+    function markPrioritySaved(priority) {
+        const $priority = $('.gs-ticket-priority');
+        if (!$priority.length) {
+            return;
+        }
+
+        $priority.attr('data-saved-priority', priority || ticketPriority());
+        updatePrioritySaveState();
+    }
 
     function submitComposer($button, closeAfterSend) {
         const mode = closeAfterSend ? 'reply' : ($('#gs-composer-mode').val() === 'note' ? 'note' : 'reply');
@@ -1855,6 +2032,7 @@
             }
             fd.append('inline_token', cfg.inlineToken || '');
             fd.append('status', closeAfterSend ? 'closed' : ($('#gs-composer-status').val() || (mode === 'note' ? $('.gs-reply-card').attr('data-current-status') : 'awaiting_reply')));
+            fd.append('priority', ticketPriority());
 
             if (mode === 'reply') {
                 $('.gs-cc-list .gs-cc-checkbox:checked').each(function () {
@@ -1891,16 +2069,25 @@
 
                 composerNotice(res.data.message, true);
                 updateMenuBadge(res.data.newCount);
+                markPrioritySaved(ticketPriority());
 
                 if (closeAfterSend) {
+                    clearEditor('gs-agent-reply');
+                    if (request.input) {
+                        request.input.value = '';
+                    }
                     finishBusy();
-                    loadTab('tickets', {filter: 'working'}, true, true);
+                    loadTab('tickets', {filter: 'working'}, true, true, false, true);
                     return;
                 }
 
                 if (mode === 'reply') {
+                    clearEditor('gs-agent-reply');
+                    if (request.input) {
+                        request.input.value = '';
+                    }
                     finishBusy();
-                    loadTab('tickets', {}, true, true);
+                    loadTab('tickets', {}, true, true, false, true);
                     return;
                 }
 
@@ -1962,10 +2149,6 @@
     $(document).on('click', '.gs-close-ticket', function () {
         const $button = $(this);
 
-        if ($('#gs-composer-mode').val() !== 'reply') {
-            return;
-        }
-
         if (replyHasContent()) {
             updateCloseActionState();
             notice(cfg.closeDisabledWithReply || 'Send or clear the reply before closing the ticket.', false);
@@ -1980,7 +2163,8 @@
                 setBusy($button, true);
                 ajax('guru_support_status', {
                     ticket: $button.data('ticket'),
-                    status: 'closed'
+                    status: 'closed',
+                    priority: ticketPriority()
                 }).done(function (res) {
                     if (!res.success) {
                         notice((res.data && res.data.message) || 'Ticket could not be closed.', false);
@@ -1989,6 +2173,7 @@
 
                     notice(res.data.message, true);
                     updateMenuBadge(res.data.newCount);
+                    markPrioritySaved(ticketPriority());
                     loadTab('tickets', {filter: 'working'}, true, true);
                 }).fail(function () {
                     notice('Ticket could not be closed.', false);
@@ -2001,10 +2186,6 @@
 
     $(document).on('click', '.gs-close-no-reply', function () {
         const $button = $(this);
-
-        if ($('#gs-composer-mode').val() !== 'reply') {
-            return;
-        }
 
         if (replyHasContent()) {
             updateCloseActionState();
@@ -2019,7 +2200,8 @@
             function () {
                 setBusy($button, true);
                 ajax('guru_support_close_no_response', {
-                    ticket: $button.data('ticket')
+                    ticket: $button.data('ticket'),
+                    priority: ticketPriority()
                 }).done(function (res) {
                     if (!res.success) {
                         notice((res.data && res.data.message) || 'Ticket could not be closed.', false);
@@ -2028,6 +2210,7 @@
 
                     notice(res.data.message, true);
                     updateMenuBadge(res.data.newCount);
+                    markPrioritySaved(ticketPriority());
                     loadTab('tickets', {filter: 'working'}, true, true);
                 }).fail(function () {
                     notice('Ticket could not be closed.', false);
@@ -2041,6 +2224,68 @@
 
     $(document).on('focus', '.gs-ticket-status', function () {
         $(this).data('previous', $(this).val());
+    });
+
+
+    $(document).on('click', '.gs-edit-ticket-subject', function () {
+        const $wrap = $(this).closest('.gs-ticket-subject-wrap');
+        $wrap.find('h2').prop('hidden', true);
+        $wrap.find('.gs-ticket-subject-editor').prop('hidden', false);
+        $wrap.find('.gs-ticket-subject-input').trigger('focus').trigger('select');
+    });
+
+    function cancelTicketSubjectEdit($wrap) {
+        $wrap.find('.gs-ticket-subject-input').val($wrap.find('.gs-ticket-subject-text').text());
+        $wrap.find('.gs-ticket-subject-editor').prop('hidden', true);
+        $wrap.find('h2').prop('hidden', false);
+    }
+
+    $(document).on('click', '.gs-cancel-ticket-subject', function () {
+        cancelTicketSubjectEdit($(this).closest('.gs-ticket-subject-wrap'));
+    });
+
+    $(document).on('click', '.gs-save-ticket-subject', function () {
+        const $button = $(this);
+        const $wrap = $button.closest('.gs-ticket-subject-wrap');
+        const $input = $wrap.find('.gs-ticket-subject-input');
+        const subject = $.trim($input.val());
+
+        if (!subject) {
+            notice('Enter a ticket subject.', false);
+            $input.trigger('focus');
+            return;
+        }
+
+        setBusy($button, true);
+        ajax('guru_support_subject', {
+            ticket: $wrap.data('ticket'),
+            subject: subject
+        }).done(function (res) {
+            if (!res.success) {
+                notice((res.data && res.data.message) || 'Ticket subject could not be saved.', false);
+                return;
+            }
+
+            const savedSubject = String(res.data.subject || subject);
+            $wrap.find('.gs-ticket-subject-text').text(savedSubject);
+            $input.val(savedSubject);
+            cancelTicketSubjectEdit($wrap);
+            notice(res.data.message || 'Ticket subject saved.', true);
+        }).fail(function () {
+            notice('Ticket subject could not be saved.', false);
+        }).always(function () {
+            setBusy($button, false);
+        });
+    });
+
+    $(document).on('keydown', '.gs-ticket-subject-input', function (e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            $(this).closest('.gs-ticket-subject-editor').find('.gs-save-ticket-subject').trigger('click');
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            cancelTicketSubjectEdit($(this).closest('.gs-ticket-subject-wrap'));
+        }
     });
 
     $(document).on('change', '.gs-ticket-status', function () {
@@ -2216,6 +2461,315 @@
         );
     });
 
+
+    let mergeSearchTimer = null;
+    let mergeSearchRequest = null;
+
+    function closeMergeModal() {
+        window.clearTimeout(mergeSearchTimer);
+        mergeSearchTimer = null;
+        if (mergeSearchRequest && mergeSearchRequest.readyState !== 4) {
+            mergeSearchRequest.abort();
+        }
+        mergeSearchRequest = null;
+        $('#gs-merge-modal').prop('hidden', true).attr('aria-hidden', 'true');
+        $('body').removeClass('gs-confirm-open');
+    }
+
+    function renderMergeCandidates(items) {
+        const $results = $('#gs-merge-modal .gs-merge-results').empty();
+
+        if (!items || !items.length) {
+            $('<p>', {
+                class: 'gs-merge-empty',
+                text: cfg.mergeNoResults || 'No eligible tickets found for this customer.'
+            }).appendTo($results);
+            return;
+        }
+
+        items.forEach(function (item) {
+            const $row = $('<a>', {
+                href: '#',
+                class: 'gs-merge-candidate',
+                'data-ticket': item.id,
+                'data-ticket-number': item.ticketNumber,
+                'data-ticket-subject': item.subject
+            });
+            $('<span>', {
+                class: 'gs-merge-candidate-title',
+                text: item.ticketNumber + ' - ' + item.subject
+            }).appendTo($row);
+            $('<small>', {
+                text: [item.status, item.priority, item.lastActivity].filter(Boolean).join(' | ')
+            }).appendTo($row);
+            $results.append($row);
+        });
+    }
+
+    function loadMergeCandidates(immediate) {
+        const $modal = $('#gs-merge-modal');
+        const $results = $modal.find('.gs-merge-results');
+        if (!$modal.length || !$results.length) {
+            return;
+        }
+
+        window.clearTimeout(mergeSearchTimer);
+        if (mergeSearchRequest && mergeSearchRequest.readyState !== 4) {
+            mergeSearchRequest.abort();
+        }
+
+        const run = function () {
+            $results.html('<p class="gs-merge-loading">Loading...</p>');
+            mergeSearchRequest = ajax('guru_support_merge_candidates', {
+                ticket: $results.data('source-ticket'),
+                search: $modal.find('.gs-merge-search').val() || ''
+            }).done(function (res) {
+                if (!res.success) {
+                    $results.html($('<p>', {
+                        class: 'gs-merge-empty',
+                        text: (res.data && res.data.message) || (cfg.mergeNoResults || 'No eligible tickets found for this customer.')
+                    }));
+                    return;
+                }
+                renderMergeCandidates(res.data.items || []);
+            }).fail(function (xhr, status) {
+                if (status !== 'abort') {
+                    $results.html($('<p>', {
+                        class: 'gs-merge-empty',
+                        text: 'Could not load merge candidates.'
+                    }));
+                }
+            }).always(function () {
+                mergeSearchRequest = null;
+            });
+        };
+
+        if (immediate) {
+            run();
+        } else {
+            mergeSearchTimer = window.setTimeout(run, 250);
+        }
+    }
+
+    function resetMergeModalToList() {
+        const $modal = $('#gs-merge-modal');
+        $modal.find('#gs-merge-title').text(cfg.mergeTitle || 'Merge Ticket');
+        $modal.find('.gs-merge-intro').prop('hidden', false);
+        $modal.find('.gs-merge-search').prop('hidden', false);
+        $modal.find('.gs-merge-results').prop('hidden', false);
+        $modal.find('.gs-merge-direction').prop('hidden', true).empty();
+        $modal.find('.gs-merge-actions').empty().append(
+            $('<button>', {
+                type: 'button',
+                class: 'button gs-merge-cancel',
+                text: cfg.mergeCancelLabel || 'Cancel'
+            })
+        );
+    }
+
+    function openMergeModal() {
+        const $modal = $('#gs-merge-modal');
+        if (!$modal.length) {
+            return;
+        }
+
+        resetMergeModalToList();
+        $modal.find('.gs-merge-search').val('');
+        $modal.prop('hidden', false).attr('aria-hidden', 'false');
+        $('body').addClass('gs-confirm-open');
+        loadMergeCandidates(true);
+        window.setTimeout(function () {
+            $modal.find('.gs-merge-search').trigger('focus');
+        }, 0);
+    }
+
+    $(document).on('click', '.gs-merge-ticket', function () {
+        if (composerHasUnsavedChanges()) {
+            confirmUnsavedChanges(function () {
+                clearEditor('gs-agent-reply');
+                const input = document.getElementById('gs-agent-attachments');
+                if (input) {
+                    input.value = '';
+                }
+                openMergeModal();
+            });
+            return;
+        }
+        openMergeModal();
+    });
+
+    $(document).on('input', '#gs-merge-modal .gs-merge-search', function () {
+        loadMergeCandidates(false);
+    });
+
+    $(document).on('click', '.gs-merge-cancel', closeMergeModal);
+
+    $(document).on('click', '#gs-merge-modal', function (e) {
+        if (e.target === this) {
+            closeMergeModal();
+        }
+    });
+
+    $(document).on('keydown', function (e) {
+        const $modal = $('#gs-merge-modal');
+        if (e.key === 'Escape' && $modal.length && !$modal.prop('hidden')) {
+            e.preventDefault();
+            closeMergeModal();
+        }
+    });
+
+
+    function mergeFormat(template, first, second) {
+        return String(template || '')
+            .replace(/%1\$s/g, first)
+            .replace(/%2\$s/g, second)
+            .replace(/%s/, first);
+    }
+
+    function updateMergeDirectionSummary() {
+        const $modal = $('#gs-merge-modal');
+        const $direction = $modal.find('input[name="gs-merge-direction"]:checked');
+        const sourceNumber = String($direction.data('source-number') || '');
+        const destinationNumber = String($direction.data('destination-number') || '');
+        const template = cfg.mergeFinalMessage || '%1$s will be merged into %2$s. %2$s will remain the main ticket. This cannot be undone.';
+        $modal.find('.gs-merge-final-summary').text(mergeFormat(template, sourceNumber, destinationNumber));
+    }
+
+    function showMergeDirection($candidate) {
+        const $modal = $('#gs-merge-modal');
+        const $results = $modal.find('.gs-merge-results');
+        const currentId = parseInt($results.data('source-ticket') || 0, 10);
+        const currentNumber = String($results.data('source-number') || '');
+        const currentSubject = String($results.data('source-subject') || '');
+        const selectedId = parseInt($candidate.data('ticket') || 0, 10);
+        const selectedNumber = String($candidate.data('ticket-number') || '');
+        const selectedSubject = String($candidate.data('ticket-subject') || '');
+        const $direction = $modal.find('.gs-merge-direction').empty();
+
+        $modal.find('#gs-merge-title').text(cfg.mergeDirectionTitle || 'Which ticket should remain as the main ticket?');
+        $modal.find('.gs-merge-intro, .gs-merge-search, .gs-merge-results').prop('hidden', true);
+
+        function directionOption(value, keepId, keepNumber, keepSubject, sourceId, sourceNumber, checked) {
+            const $label = $('<label>', {class: 'gs-merge-direction-option'});
+            $('<input>', {
+                type: 'radio',
+                name: 'gs-merge-direction',
+                value: value,
+                checked: checked
+            })
+                .attr('data-source-id', sourceId)
+                .attr('data-source-number', sourceNumber)
+                .attr('data-destination-id', keepId)
+                .attr('data-destination-number', keepNumber)
+                .appendTo($label);
+
+            const $copy = $('<span>', {class: 'gs-merge-direction-copy'}).appendTo($label);
+            $('<strong>', {
+                text: mergeFormat(cfg.mergeKeepLabel || 'Keep %s', keepNumber)
+            }).appendTo($copy);
+            if (keepSubject) {
+                $('<small>', {text: keepSubject}).appendTo($copy);
+            }
+            $('<span>', {
+                class: 'gs-merge-direction-detail',
+                text: mergeFormat(cfg.mergeIntoLabel || 'Merge %1$s into %2$s', sourceNumber, keepNumber)
+            }).appendTo($copy);
+
+            return $label;
+        }
+
+        $direction.append(
+            directionOption(
+                'current-into-selected',
+                selectedId,
+                selectedNumber,
+                selectedSubject,
+                currentId,
+                currentNumber,
+                true
+            )
+        );
+        $direction.append(
+            directionOption(
+                'selected-into-current',
+                currentId,
+                currentNumber,
+                currentSubject,
+                selectedId,
+                selectedNumber,
+                false
+            )
+        );
+        $('<p>', {class: 'gs-merge-final-summary'}).appendTo($direction);
+        $direction.prop('hidden', false);
+
+        const $actions = $modal.find('.gs-merge-actions').empty();
+        $('<button>', {
+            type: 'button',
+            class: 'button gs-merge-back',
+            text: cfg.mergeBackLabel || 'Back'
+        }).appendTo($actions);
+        $('<button>', {
+            type: 'button',
+            class: 'button gs-merge-cancel',
+            text: cfg.mergeCancelLabel || 'Cancel'
+        }).appendTo($actions);
+        $('<button>', {
+            type: 'button',
+            class: 'button button-primary gs-merge-confirm',
+            text: cfg.mergeConfirmLabel || 'Merge Tickets'
+        }).appendTo($actions);
+
+        updateMergeDirectionSummary();
+        window.setTimeout(function () {
+            $direction.find('input[name="gs-merge-direction"]:checked').trigger('focus');
+        }, 0);
+    }
+
+    $(document).on('click', '.gs-merge-candidate', function (e) {
+        e.preventDefault();
+        showMergeDirection($(this));
+    });
+
+    $(document).on('change', 'input[name="gs-merge-direction"]', updateMergeDirectionSummary);
+
+    $(document).on('click', '.gs-merge-back', function () {
+        resetMergeModalToList();
+        loadMergeCandidates(true);
+    });
+
+    $(document).on('click', '.gs-merge-confirm', function () {
+        const $button = $(this);
+        const $direction = $('#gs-merge-modal input[name="gs-merge-direction"]:checked');
+        const sourceId = parseInt($direction.data('source-id') || 0, 10);
+        const destinationId = parseInt($direction.data('destination-id') || 0, 10);
+
+        if (!sourceId || !destinationId || sourceId === destinationId) {
+            notice(cfg.mergeDirectionRequired || 'Choose which ticket should remain as the main ticket.', false);
+            return;
+        }
+
+        setBusy($button, true);
+        ajax('guru_support_merge', {
+            source: sourceId,
+            destination: destinationId
+        }).done(function (res) {
+            if (!res.success) {
+                notice((res.data && res.data.message) || 'Tickets could not be merged.', false);
+                return;
+            }
+
+            closeMergeModal();
+            notice(res.data.message || 'Tickets merged.', true);
+            updateMenuBadge(res.data.newCount);
+            loadTab('tickets', {ticket: res.data.destination}, true, true, false, true);
+        }).fail(function () {
+            notice('Tickets could not be merged.', false);
+        }).always(function () {
+            setBusy($button, false);
+        });
+    });
+
     $(document).on('click', '.gs-trash-ticket', function () {
         const ticket = $(this).data('ticket');
         confirmAction(
@@ -2223,11 +2777,12 @@
             cfg.confirmTrashLabel || 'Move to Trash',
             false,
             function () {
-                ajax('guru_support_trash', {ticket: ticket}).done(function (res) {
+                ajax('guru_support_trash', {ticket: ticket, priority: ticketPriority()}).done(function (res) {
                     if (res.success) {
                         notice(res.data.message, true);
                         updateMenuBadge(res.data.newCount);
-                        loadTab('tickets', {}, true);
+                        markPrioritySaved(ticketPriority());
+                        loadTab('tickets', {}, true, true);
                     } else {
                         notice((res.data && res.data.message) || 'Could not trash ticket.', false);
                     }
@@ -2242,7 +2797,7 @@
             if (res.success) {
                 notice(res.data.message, true);
                 updateMenuBadge(res.data.newCount);
-                loadTab('tickets', {filter: 'trash'}, true);
+                loadTab('tickets', {filter: 'trash'}, true, true);
             } else {
                 notice((res.data && res.data.message) || 'Could not restore ticket.', false);
             }
@@ -2260,7 +2815,7 @@
                     if (res.success) {
                         notice(res.data.message, true);
                         updateMenuBadge(res.data.newCount);
-                        loadTab('tickets', {filter: 'trash'}, true);
+                        loadTab('tickets', {filter: 'trash'}, true, true);
                     } else {
                         notice((res.data && res.data.message) || 'Could not delete ticket.', false);
                     }
@@ -2908,6 +3463,15 @@
         $(this).css({backgroundColor: $(this).data('normalBg'), color: $(this).data('normalColor')});
     });
 
+
+    window.addEventListener('beforeunload', function (e) {
+        if (!composerHasUnsavedChanges()) {
+            return;
+        }
+        e.preventDefault();
+        e.returnValue = '';
+    });
+
     document.addEventListener('visibilitychange', function () {
         if (!document.hidden && mailPolling && mailStatusDue && Date.now() >= mailStatusDue) {
             refreshMailStatus(true);
@@ -2915,18 +3479,48 @@
     });
 
     window.addEventListener('popstate', function () {
+        const targetUrl = window.location.href;
         const params = new URLSearchParams(window.location.search);
-        loadTab(params.get('tab') || 'tickets', {
+        const loadTarget = function () {
+            loadTab(params.get('tab') || 'tickets', {
             ticket: params.get('ticket') || 0,
             filter: params.get('filter') || 'working',
             search: params.get('search') || '',
             paged: params.get('paged') || 1,
-            customer_user: params.get('customer_user') || 0,
-            customer_email: params.get('customer_email') || ''
-        }, false);
+            queue_status: params.get('queue_status') || '',
+            priority: params.get('priority') || '',
+            date_from: params.get('date_from') || '',
+            date_to: params.get('date_to') || '',
+                customer_user: params.get('customer_user') || 0,
+                customer_email: params.get('customer_email') || '',
+                activity_agent: params.get('activity_agent') || 0,
+                activity_event: params.get('activity_event') || '',
+                activity_search: params.get('activity_search') || '',
+                activity_from: params.get('activity_from') || '',
+                activity_to: params.get('activity_to') || '',
+                activity_page: params.get('activity_page') || 1
+            }, false, false, false, true);
+        };
+
+        if (composerHasUnsavedChanges()) {
+            history.pushState({}, '', currentDeskUrl);
+            confirmUnsavedChanges(function () {
+                clearEditor('gs-agent-reply');
+                const input = document.getElementById('gs-agent-attachments');
+                if (input) {
+                    input.value = '';
+                }
+                window.location.href = targetUrl;
+            });
+            return;
+        }
+
+        currentDeskUrl = targetUrl;
+        loadTarget();
     });
 
     $(function () {
+        elevateFrontendModals();
         initEditors();
         initColorPickers();
         refreshComposer();

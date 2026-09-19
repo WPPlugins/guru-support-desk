@@ -156,27 +156,28 @@ border-top-color:var(--gs-btn-bg);border-radius:50%;animation:gs-front-agent-spi
 .guru-support-agent-desk .gs-ticket-search.is-loading .gs-ticket-search-spinner{display:block}
 .guru-support-agent-desk .gs-table-wrap{overflow-x:hidden}
 .guru-support-agent-desk .gs-ticket-table{
-width:100%;min-width:0;table-layout:fixed;font-size:12px!important;line-height:1.35
+width:100%;min-width:0;table-layout:auto;font-size:12px!important;line-height:1.35
 }
 .guru-support-agent-desk .gs-ticket-table th,.guru-support-agent-desk .gs-ticket-table td{
 box-sizing:border-box;padding:8px 7px!important;vertical-align:top;font-size:inherit!important;line-height:inherit!important
 }
 .guru-support-agent-desk .gs-ticket-table th:not(.gs-col-subject),
-.guru-support-agent-desk .gs-ticket-table td:not(.gs-col-subject){white-space:nowrap}
-.guru-support-agent-desk .gs-ticket-table td:not(.gs-col-subject){overflow:hidden;text-overflow:ellipsis}
-.guru-support-agent-desk .gs-ticket-table .gs-col-ticket{width:8%}
-.guru-support-agent-desk .gs-ticket-table .gs-col-status{width:13%}
-.guru-support-agent-desk .gs-ticket-table .gs-col-customer{width:24%}
-.guru-support-agent-desk .gs-ticket-table .gs-col-subject{width:23%;white-space:normal;overflow-wrap:anywhere}
-.guru-support-agent-desk .gs-ticket-table .gs-col-agent{width:12%}
-.guru-support-agent-desk .gs-ticket-table .gs-col-activity{width:15%;white-space:nowrap}
-.guru-support-agent-desk .gs-ticket-table .gs-select-col{width:5%;text-align:center;vertical-align:middle}
+.guru-support-agent-desk .gs-ticket-table td:not(.gs-col-subject){white-space:nowrap;width:1%}
+.guru-support-agent-desk .gs-ticket-table .gs-col-subject{width:auto;white-space:normal;overflow-wrap:anywhere}
+.guru-support-agent-desk .gs-ticket-table .gs-select-col{text-align:center;vertical-align:middle}
+
+.guru-support-agent-desk .gs-ticket-table .gs-col-agent{width:1%;white-space:nowrap}
+.guru-support-agent-desk .gs-ticket-table .gs-col-agent .gs-agent-select-wrap,
+.guru-support-agent-desk .gs-ticket-table .gs-col-agent .gs-ticket-agent-inline{width:auto;max-width:none}
+.guru-support-agent-desk .gs-ticket-table .gs-col-agent select{
+width:auto!important;min-width:max-content!important;max-width:none!important;white-space:nowrap
+}
 .guru-support-agent-desk .gs-ticket-table .gs-select-col label{display:flex;width:100%;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center}
 .guru-support-agent-desk .gs-ticket-table .gs-select-col input[type=checkbox]{display:block;margin:0 auto}
 .guru-support-agent-desk .gs-ticket-table .gs-col-customer strong,
 .guru-support-agent-desk .gs-ticket-table .gs-col-customer small{font-size:inherit!important;line-height:inherit!important;white-space:nowrap}
-.guru-support-agent-desk .gs-ticket-table .gs-col-customer br{display:none}
-.guru-support-agent-desk .gs-ticket-table .gs-col-customer small::before{content:" "}
+.guru-support-agent-desk .gs-ticket-table .gs-col-customer br{display:block}
+.guru-support-agent-desk .gs-ticket-table .gs-col-customer small::before{content:none}
 .guru-support-agent-desk .gs-ticket-table .gs-status-stack{
 max-width:100%;flex-direction:row;align-items:center;gap:3px;overflow:hidden;white-space:nowrap
 }
@@ -193,7 +194,8 @@ max-width:100%;flex-direction:row;align-items:center;gap:3px;overflow:hidden;whi
 .guru-support-agent-desk .gs-bulk-selected-count{font-size:12px}
 .guru-support-agent-desk .gs-pagination{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin:14px 0}
 .guru-support-agent-desk .gs-pagination .button{min-width:36px}
-.guru-support-agent-desk .gs-trash-actions td{padding-top:0}
+.guru-support-agent-desk .gs-trash-actions td{padding-top:0;padding-bottom:14px}
+.guru-support-agent-desk .gs-trash-actions .button{font-size:10px!important;line-height:1.15!important;padding:3px 7px!important;min-height:24px!important}
 
 /* Ticket state badges retain the Support Desk status language. */
 .guru-support-agent-desk .gs-status,.guru-support-agent-desk .gs-aging,.guru-support-agent-desk .gs-trash-label,.guru-support-agent-desk .gs-system-label,
@@ -372,20 +374,6 @@ border-top-color:var(--gs-btn-bg);border-radius:50%;animation:gs-front-agent-spi
 @media(max-width:480px){.gs-emoji-grid{grid-template-columns:repeat(7,40px);grid-auto-rows:40px;max-height:300px}.gs-emoji-item{width:40px;min-width:40px;max-width:40px;height:40px;font-size:22px}}
 @media(max-width:360px){.gs-emoji-grid{grid-template-columns:repeat(6,40px)}}
 
-/* Keep the front-end agent Add New modal above theme/page-builder stacking contexts. */
-.gs-agent-modal-root{
-position:fixed!important;
-inset:0!important;
-z-index:2147483646!important;
-pointer-events:none!important;
-}
-.gs-agent-modal-root>.gs-modal{
-position:fixed!important;
-inset:0!important;
-z-index:1!important;
-pointer-events:auto!important;
-}
-
 /* Front-end agent assignment controls. */
 .guru-support-agent-desk .gs-ticket-table .gs-ticket-agent-inline{
 width:100%;
@@ -413,8 +401,134 @@ background:#fff;
 background:#f7f7f7;
 }
 
+/* Keep each trashed ticket visually paired with its Restore/Delete row. */
+.guru-support-agent-desk .gs-ticket-table tbody tr.gs-trash-pair-odd > *{
+background:#fff!important;
+}
+.guru-support-agent-desk .gs-ticket-table tbody tr.gs-trash-pair-even > *{
+background:#f7f7f7!important;
+}
+
 .gs-agent-name,.gs-agent-select-wrap,.gs-agent-heading{display:inline-flex;align-items:center;gap:6px}
 .gs-agent-avatar{width:24px;height:24px;object-fit:cover;border-radius:3px;flex:0 0 24px;vertical-align:middle}
 .gs-agent-select-wrap{max-width:100%}
 .gs-agent-select-wrap select{min-width:0}
 .gs-agent-heading{gap:8px}
+
+/* Agent desk priority and Working queue filters */
+.guru-support-agent-desk .gs-ticket-table .gs-priority{display:block;flex-basis:100%;width:max-content;font-size:8px!important;font-weight:700!important;line-height:1.05!important;text-transform:uppercase;letter-spacing:0}
+.guru-support-agent-desk .gs-priority-urgent{color:#b91c1c}.guru-support-agent-desk .gs-priority-high{color:#c2410c}.guru-support-agent-desk .gs-priority-normal{color:#1d4ed8}.guru-support-agent-desk .gs-priority-low{color:#4b5563}
+.guru-support-agent-desk .gs-ticket-priority-field{display:flex;align-items:center;gap:8px;margin:10px 0 8px;font-size:12px;font-weight:600}
+.guru-support-agent-desk .gs-ticket-priority-field select{min-width:120px}
+.guru-support-agent-desk .gs-working-toolbar{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.guru-support-agent-desk .gs-working-toolbar-left{display:flex;align-items:center;gap:8px}
+.guru-support-agent-desk .gs-working-filters{display:flex;align-items:flex-end;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-left:auto;font-size:10px}
+.guru-support-agent-desk .gs-working-filters label{display:flex;flex-direction:column;gap:2px;font-size:10px;font-weight:600}
+.guru-support-agent-desk .gs-working-filters select,.guru-support-agent-desk .gs-working-filters input[type=date]{box-sizing:border-box;min-height:28px;height:28px;font-size:11px;line-height:1.2}
+.guru-support-agent-desk .gs-working-filters input[type=date]{width:132px}
+.guru-support-agent-desk .gs-working-filters .button{min-height:28px;height:28px;font-size:11px}
+@media(max-width:900px){.guru-support-agent-desk .gs-working-filters{margin-left:0;justify-content:flex-start;width:100%}}
+
+/* Compact single-ticket actions */
+.guru-support-agent-desk .gs-composer-actions .button{font-size:12px!important;padding:5px 10px!important;line-height:1.15!important}
+.guru-support-agent-desk .gs-composer-actions .gs-priority-save[hidden],.guru-support-agent-desk .gs-composer-actions .gs-send-reply-close[hidden]{display:none!important}
+
+
+/* Front-end agent customer navigation and directory */
+.guru-support-agent-desk .gs-front-section-actions .button{font-size:12px!important;line-height:1.2!important;padding:6px 10px!important;min-height:30px!important}
+.guru-support-agent-desk .gs-ticket-top-back{margin:6px 0 10px}
+.guru-support-agent-desk .gs-customer-ticket-count{font-weight:400}
+.guru-support-agent-desk .gs-customer-count-link{font:inherit;font-weight:700;text-decoration:none!important;cursor:pointer}
+.guru-support-agent-desk .gs-customer-back{margin:0 0 14px}
+.guru-support-agent-desk .gs-customer-back-bottom{margin:16px 0 0}
+.guru-support-agent-desk .gs-customer-back .button{font-size:12px!important;padding:6px 10px!important;min-height:30px!important}
+.guru-support-agent-desk .gs-customer-tools{display:flex;justify-content:flex-end;margin:0 0 12px}
+.guru-support-agent-desk .gs-customer-search{display:flex;align-items:flex-end;gap:8px}
+.guru-support-agent-desk .gs-customer-search-label{font-size:11px;font-weight:600}
+.guru-support-agent-desk .gs-customer-search-field{position:relative;display:inline-flex;align-items:center}
+.guru-support-agent-desk .gs-customer-search input[type=search]{min-width:260px;min-height:32px;font-size:12px}
+.guru-support-agent-desk .gs-customer-search-spinner{display:none;position:absolute;right:8px;width:14px;height:14px;border:2px solid #dcdcde;border-top-color:var(--gs-btn-bg);border-radius:50%;animation:gs-front-agent-spin .65s linear infinite}
+.guru-support-agent-desk .gs-customer-search.is-loading .gs-customer-search-spinner{display:block}
+.guru-support-agent-desk .gs-front-customer-table{width:100%;border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden}
+.guru-support-agent-desk .gs-front-customer-table th,.guru-support-agent-desk .gs-front-customer-table td{padding:10px 12px;border-bottom:1px solid #e5e7eb;text-align:left;vertical-align:middle;font-size:12px}
+.guru-support-agent-desk .gs-front-customer-table th{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.02em}
+.guru-support-agent-desk .gs-customer-link{appearance:none;border:0;background:none;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.guru-support-agent-desk .gs-customer-link:hover,.guru-support-agent-desk .gs-customer-link:focus{text-decoration:underline}
+.guru-support-agent-desk .gs-customer-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:0 0 14px}
+.guru-support-agent-desk .gs-customer-stats{display:grid;gap:8px;margin:0}
+.guru-support-agent-desk .gs-customer-stats div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.guru-support-agent-desk .gs-customer-stats dt{font-size:12px;font-weight:600}
+.guru-support-agent-desk .gs-customer-stats dd{margin:0;font-weight:700}
+.guru-support-agent-desk .gs-customer-history>h3{margin-top:0}
+.guru-support-agent-desk .gs-customer-ticket-toolbar{margin:0 0 10px}
+.guru-support-agent-desk .gs-customer-ticket-filters{width:100%}
+@media(max-width:700px){
+.guru-support-agent-desk .gs-customer-tools{justify-content:flex-start}
+.guru-support-agent-desk .gs-customer-search{width:100%;align-items:flex-start;flex-direction:column}
+.guru-support-agent-desk .gs-customer-search-field,.guru-support-agent-desk .gs-customer-search input[type=search]{width:100%;min-width:0}
+.guru-support-agent-desk .gs-customer-detail-grid{grid-template-columns:1fr}
+}
+
+.gs-confirm-modal.gs-unsaved-confirm #gs-confirm-title{font-size:16px;line-height:1.3}
+
+.gs-merge-dialog{max-width:620px}
+.gs-merge-search{width:100%;margin:4px 0 8px}
+.gs-merge-results{max-height:184px;overflow-y:auto;border-top:1px solid #dcdcde;border-bottom:1px solid #dcdcde}
+.gs-merge-candidate{display:block;padding:5px 4px;border-bottom:1px solid #e2e4e7;text-decoration:none!important;font-size:12px;line-height:1.2;cursor:pointer}
+.gs-merge-candidate:last-child{border-bottom:0}
+.gs-merge-candidate:hover,.gs-merge-candidate:focus{background:rgba(0,0,0,.035);text-decoration:none!important;outline-offset:-1px}
+.gs-merge-candidate-title{display:block;font-weight:600;white-space:normal}
+.gs-merge-candidate small{display:block;margin:1px 0 0;font-size:10px;line-height:1.15;font-weight:400;opacity:.72;white-space:normal}
+.gs-merge-empty,.gs-merge-loading{margin:8px 4px;font-size:12px}
+.gs-merge-direction{display:flex;flex-direction:column;gap:0;margin-top:4px;border-top:1px solid #dcdcde;border-bottom:1px solid #dcdcde}
+.gs-merge-direction-option{display:flex;align-items:flex-start;gap:8px;margin:0;padding:8px 4px;border-bottom:1px solid #e2e4e7;cursor:pointer}
+.gs-merge-direction-option:last-of-type{border-bottom:0}
+.gs-merge-direction-option input{margin-top:2px}
+.gs-merge-direction-copy{display:flex;flex-direction:column;gap:1px;min-width:0}
+.gs-merge-direction-copy strong{font-size:12px;line-height:1.2}
+.gs-merge-direction-copy small,.gs-merge-direction-detail{font-size:11px;line-height:1.2;font-weight:400;opacity:.75}
+.gs-merge-final-summary{margin:8px 4px!important;font-size:12px;line-height:1.35}
+.gs-merge-actions{margin-top:10px}
+.gs-merged-ticket-notice{margin-bottom:12px}
+
+/* Front-end agent modal root.
+   Keeps all agent modals inside the .guru-support-agent-desk scope while lifting
+   the whole modal layer above sticky headers, footers, admin bars and site widgets. */
+body > .gs-agent-modal-root{
+position:fixed!important;
+inset:0!important;
+z-index:2147483646!important;
+pointer-events:none!important;
+isolation:isolate!important;
+font:inherit;
+color:inherit;
+}
+
+body > .gs-agent-modal-root > .gs-modal,
+body > .gs-agent-modal-root > .gs-confirm-modal,
+body > .gs-agent-modal-root > .gs-auto-refresh-modal,
+body > .gs-agent-modal-root > #gs-merge-modal,
+body > .gs-agent-modal-root > #gs-add-ticket-modal,
+body > .gs-agent-modal-root > #gs-customer-tickets-modal,
+body > .gs-agent-modal-root > #gs-agent-disable-modal{
+position:fixed!important;
+inset:0!important;
+z-index:1!important;
+pointer-events:auto!important;
+}
+
+body > .gs-agent-modal-root > [hidden]{
+display:none!important;
+}
+
+body.gs-confirm-open,
+body.gs-support-modal-open,
+body.gs-modal-open{
+overflow:hidden!important;
+}
+
+.gs-ticket-subject-wrap h2{display:flex;align-items:baseline;gap:0;flex-wrap:wrap}
+.gs-ticket-subject-wrap .gs-edit-ticket-subject{margin-left:8px;font-size:11px;line-height:1.3;white-space:nowrap}
+.gs-ticket-subject-editor{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 6px}
+.gs-ticket-subject-editor[hidden]{display:none!important}
+.gs-ticket-subject-input{min-width:min(520px,100%);max-width:100%}

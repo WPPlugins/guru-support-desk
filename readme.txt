@@ -4,11 +4,11 @@ Tags: support, helpdesk, ticket system, customer support, woocommerce
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.1
+Stable tag: 2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Self-hosted WordPress support desk with web/email tickets, agent roles/views, IMAP reconciliation, private files, CCs, and WooCommerce.
+Self-hosted WordPress support desk with web/email tickets, agent roles, ticket merging, activity auditing, private files, CCs, and WooCommerce.
 
 == Description ==
 
@@ -20,15 +20,22 @@ Key features:
 * Use Main Agent, Manager, and Support Agent roles without changing the user's existing WordPress role.
 * Restrict regular Support Agents to Only Assigned Tickets or allow All Tickets. Main Agent and Manager always see all tickets.
 * Reassign tickets instantly by AJAX from the front-end Agent desk for Main Agents/Managers and from wp-admin for administrators.
+* Merge two eligible tickets from the same customer/email, choose which ticket remains as the main ticket, preserve chronological conversation history, and retain clear merge-history notes.
+* Keep merged ticket history together when the surviving ticket is moved to Trash, restored, or permanently deleted.
+* Review a backend Activity log for ticket and agent actions, with agent, event, ticket/customer, date, search, and pagination controls.
+* Protect unsaved Replies and Internal Notes when an agent tries to leave a ticket.
+* Rename a ticket subject directly from the single-ticket screen with an inline AJAX editor. Subject changes are recorded in Activity and do not send customer email.
 * Process IMAP mail with automatic polling, cron health repair, resumable catch-up batches, failed-message retries, and continuous mailbox/database reconciliation.
 * Keep one malformed email or unsupported charset from blocking newer mail.
 * Use persistent ticket CC participants with per-reply CC selection and secure inbound CC reply threading.
 * Reply with rich text, searchable emojis, attachments, and pasted/dragged inline images. Add private Internal Notes that customers never see.
-* Manage New, Open, Pending, Awaiting Reply, Closed, and Trash workflows with response-aging indicators, search, pagination, bulk actions, and permanent ticket-number continuity.
+* Manage New, Open, Pending, Awaiting Reply, Closed, and Trash workflows with response-aging indicators, customer-response indicators, search, pagination, bulk actions, and permanent ticket-number continuity.
+* View customer ticket counts from ticket lists and jump directly to the related customer record.
 * Store attachments privately and enforce customer/agent access server-side.
 * Optionally show WooCommerce customer/order context and add Support to WooCommerce My Account.
 * Use WordPress mail or optional dedicated SMTP, plus configurable customer email header/footer, Reply-To routing, and design controls.
 * Use private diagnostic logging, enabled by default with 10-day retention and a Download Logs button.
+* Use AJAX throughout the agent workflows for ticket loading, reassignment, status changes, replies, notes, merging, Trash/Restore actions, filtering, and other supported interactions.
 
 Guru Support Desk keeps ticket data inside the WordPress installation and does not send ticket data or telemetry to Guru Plugins. The bundled PDF documentation covers setup, permissions, ticket workflows, mailbox processing, security, logging, and troubleshooting in detail.
 
@@ -100,6 +107,34 @@ Yes. When a logged-in user is enabled as a Guru Support Desk Support Agent, the 
 = Are the backend and front-end Agent ticket desks different systems? =
 
 No. They share the same ticket data and core AJAX actions. The front-end Agent desk uses the active site's front-end presentation instead of the full wp-admin visual layer.
+
+= Can I merge duplicate tickets? =
+
+Yes. An agent can merge two eligible tickets that belong to the same customer/email. The merge selector lists the customer's eligible tickets by most recent activity and lets the agent search the list.
+
+= Can I choose which ticket remains after a merge? =
+
+Yes. After selecting the second ticket, Guru Support Desk asks which of the two tickets should remain as the main ticket. The selected destination keeps its ticket number and ticket-level settings, while the source conversation is merged into the destination in chronological order.
+
+= What happens to a ticket after it is merged? =
+
+The source ticket is retained as merged history instead of being treated as a normal active ticket. Merge notes identify the source ticket and the destination ticket number at the time of the merge, making multi-step merge history easier to follow.
+
+= What happens if I Trash or permanently delete a ticket with merged history? =
+
+The merged chain is treated as one lifecycle unit. Moving the surviving ticket to Trash also trashes tickets previously merged into it. Restoring it restores that merged history, and permanent deletion removes the full merged chain. This follows multi-step merge lineage recursively.
+
+= Does merging tickets send email? =
+
+No. The merge itself does not send a customer or CC email.
+
+= What is the Activity tab? =
+
+Activity is a backend-only audit view for authorized administrators. It records supported ticket and agent events such as ticket creation, replies, notes, assignment, status and priority changes, Trash/Restore/delete actions, merges, agent changes, and customer default-agent changes. The view can be filtered and searched with pagination.
+
+= What happens if I start a Reply or Internal Note and try to leave the ticket? =
+
+Guru Support Desk detects unsaved composer content or attachments and warns the agent before navigating away. The warning identifies whether the unsaved work is a Reply or an Internal Note.
 
 = How do CC participants work? =
 
@@ -195,22 +230,28 @@ No. It clears the scheduled mailbox event and refreshes rewrite rules, but suppo
 
 = Can I upgrade from the previous Guru Support plugin? =
 
-Yes. Deactivate the legacy plugin first. Guru Support Desk retains supported legacy tables/options, shortcodes, credential constants, cron/checkpoints, and endpoint compatibility where implemented.
+Yes. Guru Support Desk retains supported legacy tables/options, shortcodes, credential constants, cron/checkpoints, and endpoint compatibility where implemented.
 
 == Screenshots ==
 
-1. Tickets desk with Working/status queues, live search, response-aging indicators, assignment, pagination, bulk actions, Add New, and Check Mail Now.
-2. Edit Ticket with Status, Agent assignment, customer context, chronological messages, CC participants, Reply/Add Note, attachments, inline images, emojis, and close actions.
-3. Front-end Agent Tickets desk with role/view-aware access, live Agent reassignment for Main Agent/Manager, compact status badges, and the active site's theme.
-4. Support Agents table with Enabled, Agent View, and Role controls plus AJAX Main Agent handoff and disable/reassign workflow.
-5. Signed-in customer Support page for creating, viewing, replying to, closing, and reopening owned tickets.
-6. Customers directory with live search, WordPress/WooCommerce association, Default Support Agent, and permanent ticket-number history.
-7. General Settings with Support page, mailbox interval, response aging, Button Design, alert colors, and detailed System Status.
-8. Email Settings with IMAP/Spam/Junk discovery, SMTP testing, Reply-To routing, email header/footer, and separator design.
-9. Logs Settings with logging toggle, fixed 10-day retention, and Download Logs button.
-10. CC controls with persistent participants, Select All/Unselect All, Add CC, and per-reply recipient selection.
+1. Tickets desk with Working/status queues, live search, response-aging indicators, customer ticket counts, assignment, pagination, bulk actions, Add New, and Check Mail Now.
+2. Edit Ticket with Status, Agent assignment, customer context, chronological messages, CC participants, Reply/Add Note, attachments, inline images, emojis, merge controls, close actions, and Back to Tickets.
+3. Front-end Agent Tickets desk with role/view-aware access, live Agent reassignment for Main Agent/Manager, customer ticket counts, compact status badges, ticket merging, and the active site's theme.
+4. Merge Ticket workflow with searchable same-customer tickets, compact scrollable results, selectable merge direction, and irreversible final confirmation.
+5. Backend Activity log with agent/event/date filters, ticket/customer search, pagination, and links back to available tickets.
+6. Support Agents table with Enabled, Agent View, and Role controls plus AJAX Main Agent handoff and disable/reassign workflow.
+7. Signed-in customer Support page for creating, viewing, replying to, closing, and reopening owned tickets.
+8. Customers directory with live search, WordPress/WooCommerce association, Default Support Agent, customer ticket counts, and permanent ticket-number history.
+9. General Settings with Support page, mailbox interval, response aging, Button Design, alert colors, and detailed System Status.
+10. Email Settings with IMAP/Spam/Junk discovery, SMTP testing, Reply-To routing, email header/footer, and separator design.
+11. Logs Settings with logging toggle, fixed 10-day retention, and Download Logs button.
+12. CC controls with persistent participants, Select All/Unselect All, Add CC, and per-reply recipient selection.
 
 == Upgrade Notice ==
+
+= 2.0 =
+* Added inline single-ticket subject renaming with AJAX save/cancel and Activity logging.
+Major feature release adding ticket merging, merged-ticket lifecycle handling, backend Activity auditing, unsaved composer protection, customer ticket counts, and substantial Agent Desk workflow improvements.
 
 = 1.0 =
 Initial public release of Guru Support Desk.
@@ -220,6 +261,21 @@ Initial public release of Guru Support Desk.
 Discover more WordPress plugins from [Guru Plugins](https://plugins.guru-is.com).
 
 == Changelog ==
+
+= 2.0 =
+* Added manual same-customer ticket merging with searchable candidate selection.
+* Added two-way merge direction so agents can choose which of the two tickets remains as the main ticket.
+* Added chronological merged conversation history, destination-number merge notes, merged-ticket redirects, CC carryover, and inbound email routing to the surviving ticket.
+* Added recursive merged-chain lifecycle handling for Trash, Restore, permanent deletion, bulk deletion, and Empty Trash.
+* Added a backend-only Activity audit log with filters, search, pagination, ticket/customer context, and supported ticket/agent event logging.
+* Added unsaved Reply/Internal Note protection with mode-specific confirmation messaging.
+* Added customer ticket counts to front-end and backend agent ticket views with direct Customer-page navigation.
+* Added a Back to Tickets control to individual backend ticket views.
+* Added a Trash action beside the single-ticket reply and close controls in both wp-admin and the front-end Agent desk.
+* Improved front-end modal layering so Agent Desk modals remain above site headers, footers, admin bars, and other high stacking layers while retaining scoped modal styling.
+* Tightened Merge Ticket modal results into compact, scrollable ticket lists on both front-end and backend views.
+* Improved WordPress admin button styling for backend confirmation modals.
+* Improved Plugin Check compatibility for translation placeholder comments and prepared Activity queries.
 
 
 = 1.1 =

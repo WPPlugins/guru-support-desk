@@ -26,12 +26,16 @@ final class Guru_Support_Desk_Admin {
             'guru_support_reply' => 'ajax_reply',
             'guru_support_add_cc' => 'ajax_add_cc',
             'guru_support_note' => 'ajax_note',
+            'guru_support_priority' => 'ajax_priority',
+            'guru_support_subject' => 'ajax_subject',
             'guru_support_status' => 'ajax_status',
             'guru_support_close_no_response' => 'ajax_close_no_response',
             'guru_support_assign' => 'ajax_assign',
             'guru_support_trash' => 'ajax_trash',
             'guru_support_restore' => 'ajax_restore',
             'guru_support_delete' => 'ajax_delete',
+            'guru_support_merge_candidates' => 'ajax_merge_candidates',
+            'guru_support_merge' => 'ajax_merge',
             'guru_support_bulk_trash' => 'ajax_bulk_trash',
             'guru_support_bulk_delete' => 'ajax_bulk_delete',
             'guru_support_empty_trash' => 'ajax_empty_trash',
@@ -148,6 +152,25 @@ final class Guru_Support_Desk_Admin {
             'confirmCloseNoReplyLabel' => __('Close / No Reply', 'guru-support-desk'),
             'confirmTrashLabel' => __('Move to Trash', 'guru-support-desk'),
             'confirmDeleteLabel' => __('Delete Permanently', 'guru-support-desk'),
+            'unsavedTitle' => __('Unsaved Changes', 'guru-support-desk'),
+            'unsavedReplyMessage' => __('You have an unsaved reply. Leave this ticket and discard it?', 'guru-support-desk'),
+            'unsavedNoteMessage' => __('You have an unsaved note. Leave this ticket and discard it?', 'guru-support-desk'),
+            'unsavedLeave' => __('Leave Ticket', 'guru-support-desk'),
+            'unsavedStay' => __('Stay on Ticket', 'guru-support-desk'),
+            'mergeTitle' => __('Merge Ticket', 'guru-support-desk'),
+            'mergeSearchPlaceholder' => __('Search ticket number or subject', 'guru-support-desk'),
+            'mergeNoResults' => __('No eligible tickets found for this customer.', 'guru-support-desk'),
+            'mergeConfirmLabel' => __('Merge Tickets', 'guru-support-desk'),
+            'mergeDirectionTitle' => __('Which ticket should remain as the main ticket?', 'guru-support-desk'),
+            /* translators: %s: Ticket number that will remain as the main ticket. */
+            'mergeKeepLabel' => __('Keep %s', 'guru-support-desk'),
+            /* translators: 1: Source ticket number, 2: Destination ticket number. */
+            'mergeIntoLabel' => __('Merge %1$s into %2$s', 'guru-support-desk'),
+            /* translators: 1: Source ticket number, 2: Destination ticket number. */
+            'mergeFinalMessage' => __('%1$s will be merged into %2$s. %2$s will remain the main ticket. This cannot be undone.', 'guru-support-desk'),
+            'mergeBackLabel' => __('Back', 'guru-support-desk'),
+            'mergeCancelLabel' => __('Cancel', 'guru-support-desk'),
+            'mergeDirectionRequired' => __('Choose which ticket should remain as the main ticket.', 'guru-support-desk'),
             /* translators: %d: Number of selected tickets. */
             'confirmBulkTrashOne' => __('Move %d selected ticket to Trash?', 'guru-support-desk'),
             /* translators: %d: Number of selected tickets. */
@@ -198,11 +221,22 @@ final class Guru_Support_Desk_Admin {
         }
 
         // phpcs:disable WordPress.Security.NonceVerification.Recommended -- These GET values only select read-only front-end ticket views.
+        $tab = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : 'tickets';
+        if (!in_array($tab, array('tickets', 'customers'), true)) {
+            $tab = 'tickets';
+        }
+
         $args = array(
             'ticket' => isset($_GET['ticket']) ? absint($_GET['ticket']) : 0,
             'filter' => isset($_GET['filter']) ? sanitize_key(wp_unslash($_GET['filter'])) : 'working',
             'search' => isset($_GET['search']) ? sanitize_text_field(wp_unslash($_GET['search'])) : '',
             'paged' => isset($_GET['paged']) ? max(1, absint($_GET['paged'])) : 1,
+            'queue_status' => isset($_GET['queue_status']) ? sanitize_key(wp_unslash($_GET['queue_status'])) : '',
+            'priority' => isset($_GET['priority']) ? sanitize_key(wp_unslash($_GET['priority'])) : '',
+            'date_from' => isset($_GET['date_from']) ? sanitize_text_field(wp_unslash($_GET['date_from'])) : '',
+            'date_to' => isset($_GET['date_to']) ? sanitize_text_field(wp_unslash($_GET['date_to'])) : '',
+            'customer_user' => isset($_GET['customer_user']) ? absint($_GET['customer_user']) : 0,
+            'customer_email' => isset($_GET['customer_email']) ? sanitize_email(wp_unslash($_GET['customer_email'])) : '',
         );
         // phpcs:enable WordPress.Security.NonceVerification.Recommended
 
@@ -225,8 +259,8 @@ final class Guru_Support_Desk_Admin {
         echo '<button type="button" class="button gs-confirm-cancel">' . esc_html__('Cancel', 'guru-support-desk') . '</button>';
         echo '<button type="button" class="button button-primary gs-confirm-ok">' . esc_html__('Confirm', 'guru-support-desk') . '</button>';
         echo '</div></div></div>';
-        echo '<div id="gs-content" data-tab="tickets">';
-        echo $this->render_tab('tickets', $args); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- render_tab() escapes dynamic output.
+        echo '<div id="gs-content" data-tab="' . esc_attr($tab) . '">';
+        echo $this->render_tab($tab, $args); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- render_tab() escapes dynamic output.
         echo '</div></div>';
 
         $html = ob_get_clean();
@@ -250,7 +284,7 @@ final class Guru_Support_Desk_Admin {
             $settings_section = 'email';
         }
 
-        $allowed = array('tickets', 'customers', 'agents', 'settings');
+        $allowed = array('tickets', 'customers', 'agents', 'activity', 'settings');
         if (!in_array($tab, $allowed, true)) {
             $tab = 'tickets';
         }
@@ -262,7 +296,10 @@ final class Guru_Support_Desk_Admin {
         echo '<div class="gs-header">';
         echo '<div><h1>' . esc_html__('Guru Support Desk', 'guru-support-desk') . '</h1>';
         echo '<a class="gs-documentation-link" href="' . esc_url(GURU_SUPPORT_DESK_URL . 'documentation/guru-support-desk-documentation.pdf') . '" target="_blank" rel="noopener noreferrer"><span class="dashicons dashicons-media-document" aria-hidden="true"></span>' . esc_html__('View Documentation', 'guru-support-desk') . '</a></div>';
+        echo '<div class="gs-health-wrap">';
         $this->render_health();
+        echo '<span class="gs-dashboard-version">' . esc_html('v' . GURU_SUPPORT_DESK_VERSION) . '</span>';
+        echo '</div>';
         echo '</div>';
 
         echo '<nav class="gs-tabs" aria-label="' . esc_attr__('Guru Support Desk sections', 'guru-support-desk') . '">';
@@ -270,10 +307,11 @@ final class Guru_Support_Desk_Admin {
             'tickets' => __('Tickets', 'guru-support-desk'),
             'customers' => __('Customers', 'guru-support-desk'),
             'agents' => __('Agents', 'guru-support-desk'),
+            'activity' => __('Activity', 'guru-support-desk'),
             'settings' => __('Settings', 'guru-support-desk'),
         );
         foreach ($tabs as $key => $label) {
-            if (in_array($key, array('agents', 'settings'), true) && !current_user_can('guru_support_manage_settings')) {
+            if (in_array($key, array('agents', 'activity', 'settings'), true) && !current_user_can('guru_support_manage_settings')) {
                 continue;
             }
             printf(
@@ -306,8 +344,18 @@ final class Guru_Support_Desk_Admin {
             'filter' => isset($_GET['filter']) ? sanitize_key(wp_unslash($_GET['filter'])) : 'working',
             'search' => isset($_GET['search']) ? sanitize_text_field(wp_unslash($_GET['search'])) : '',
             'paged' => isset($_GET['paged']) ? max(1, absint($_GET['paged'])) : 1,
+            'queue_status' => isset($_GET['queue_status']) ? sanitize_key(wp_unslash($_GET['queue_status'])) : '',
+            'priority' => isset($_GET['priority']) ? sanitize_key(wp_unslash($_GET['priority'])) : '',
+            'date_from' => isset($_GET['date_from']) ? sanitize_text_field(wp_unslash($_GET['date_from'])) : '',
+            'date_to' => isset($_GET['date_to']) ? sanitize_text_field(wp_unslash($_GET['date_to'])) : '',
             'customer_user' => isset($_GET['customer_user']) ? absint($_GET['customer_user']) : 0,
             'customer_email' => isset($_GET['customer_email']) ? sanitize_email(wp_unslash($_GET['customer_email'])) : '',
+            'activity_agent' => isset($_GET['activity_agent']) ? absint($_GET['activity_agent']) : 0,
+            'activity_event' => isset($_GET['activity_event']) ? sanitize_key(wp_unslash($_GET['activity_event'])) : '',
+            'activity_search' => isset($_GET['activity_search']) ? sanitize_text_field(wp_unslash($_GET['activity_search'])) : '',
+            'activity_from' => isset($_GET['activity_from']) ? sanitize_text_field(wp_unslash($_GET['activity_from'])) : '',
+            'activity_to' => isset($_GET['activity_to']) ? sanitize_text_field(wp_unslash($_GET['activity_to'])) : '',
+            'activity_page' => isset($_GET['activity_page']) ? max(1, absint($_GET['activity_page'])) : 1,
             'section' => $settings_section,
         );
         // phpcs:enable WordPress.Security.NonceVerification.Recommended
@@ -380,6 +428,10 @@ final class Guru_Support_Desk_Admin {
                 $this->require_settings_cap();
                 $this->render_agents();
                 break;
+            case 'activity':
+                $this->require_settings_cap();
+                $this->render_activity($args);
+                break;
             case 'email':
                 $this->require_settings_cap();
                 $args['section'] = 'email';
@@ -415,7 +467,7 @@ final class Guru_Support_Desk_Admin {
         $frontend_agent = $this->apply_ajax_agent_context($frontend_requested);
         $tab = isset($_POST['tab']) ? sanitize_key(wp_unslash($_POST['tab'])) : 'tickets';
 
-        if ($frontend_agent) {
+        if ($frontend_agent && !in_array($tab, array('tickets', 'customers'), true)) {
             $tab = 'tickets';
         }
 
@@ -424,11 +476,11 @@ final class Guru_Support_Desk_Admin {
             $tab = 'settings';
         }
 
-        $allowed = array('tickets', 'customers', 'agents', 'settings');
+        $allowed = array('tickets', 'customers', 'agents', 'activity', 'settings');
         if (!in_array($tab, $allowed, true)) {
             $tab = 'tickets';
         }
-        if (in_array($tab, array('agents', 'settings'), true) && !current_user_can('guru_support_manage_settings')) {
+        if (in_array($tab, array('agents', 'activity', 'settings'), true) && !current_user_can('guru_support_manage_settings')) {
             wp_send_json_error(array('message' => __('Permission denied.', 'guru-support-desk')), 403);
         }
 
@@ -437,8 +489,18 @@ final class Guru_Support_Desk_Admin {
             'filter' => isset($_POST['filter']) ? sanitize_key(wp_unslash($_POST['filter'])) : 'working',
             'search' => isset($_POST['search']) ? sanitize_text_field(wp_unslash($_POST['search'])) : '',
             'paged' => isset($_POST['paged']) ? max(1, absint($_POST['paged'])) : 1,
+            'queue_status' => isset($_POST['queue_status']) ? sanitize_key(wp_unslash($_POST['queue_status'])) : '',
+            'priority' => isset($_POST['priority']) ? sanitize_key(wp_unslash($_POST['priority'])) : '',
+            'date_from' => isset($_POST['date_from']) ? sanitize_text_field(wp_unslash($_POST['date_from'])) : '',
+            'date_to' => isset($_POST['date_to']) ? sanitize_text_field(wp_unslash($_POST['date_to'])) : '',
             'customer_user' => isset($_POST['customer_user']) ? absint($_POST['customer_user']) : 0,
             'customer_email' => isset($_POST['customer_email']) ? sanitize_email(wp_unslash($_POST['customer_email'])) : '',
+            'activity_agent' => isset($_POST['activity_agent']) ? absint($_POST['activity_agent']) : 0,
+            'activity_event' => isset($_POST['activity_event']) ? sanitize_key(wp_unslash($_POST['activity_event'])) : '',
+            'activity_search' => isset($_POST['activity_search']) ? sanitize_text_field(wp_unslash($_POST['activity_search'])) : '',
+            'activity_from' => isset($_POST['activity_from']) ? sanitize_text_field(wp_unslash($_POST['activity_from'])) : '',
+            'activity_to' => isset($_POST['activity_to']) ? sanitize_text_field(wp_unslash($_POST['activity_to'])) : '',
+            'activity_page' => isset($_POST['activity_page']) ? max(1, absint($_POST['activity_page'])) : 1,
             'section' => $legacy_email ? 'email' : (isset($_POST['section']) ? sanitize_key(wp_unslash($_POST['section'])) : 'general'),
         );
 
@@ -483,6 +545,30 @@ final class Guru_Support_Desk_Admin {
         }
         $search = !empty($args['search']) ? sanitize_text_field($args['search']) : '';
         $page = !empty($args['paged']) ? max(1, (int) $args['paged']) : 1;
+        $queue_status = !empty($args['queue_status']) ? sanitize_key($args['queue_status']) : '';
+        $priority = !empty($args['priority']) ? sanitize_key($args['priority']) : '';
+        $date_from = !empty($args['date_from']) ? sanitize_text_field($args['date_from']) : '';
+        $date_to = !empty($args['date_to']) ? sanitize_text_field($args['date_to']) : '';
+
+        if (!in_array($queue_status, array('new', 'open', 'pending', 'awaiting_reply'), true)) {
+            $queue_status = '';
+        }
+        if (!in_array($priority, array('urgent', 'high', 'normal', 'low'), true)) {
+            $priority = '';
+        }
+        if (!$this->valid_filter_date($date_from)) {
+            $date_from = '';
+        }
+        if (!$date_from || !$this->valid_filter_date($date_to) || $date_to < $date_from) {
+            $date_to = '';
+        }
+
+        $criteria = array(
+            'status' => $queue_status,
+            'priority' => $priority,
+            'date_from' => $date_from,
+            'date_to' => $date_to,
+        );
         $counts = Guru_Support_Desk_DB::status_counts($this->ticket_scope_id());
 
         if ($this->frontend_agent) {
@@ -496,8 +582,11 @@ final class Guru_Support_Desk_Admin {
             echo '<div class="gs-section-head"><div><h2>' . esc_html__('Tickets', 'guru-support-desk') . '</h2><p>' . esc_html__('The ticket queue is the support inbox.', 'guru-support-desk') . '</p></div>';
         }
 
-        echo '<div class="gs-section-actions">';
+        echo '<div class="gs-section-actions' . ($this->frontend_agent ? ' gs-front-section-actions' : '') . '">';
         echo '<button type="button" class="button button-primary gs-add-ticket">' . esc_html__('Add New', 'guru-support-desk') . '</button>';
+        if ($this->frontend_agent) {
+            echo '<button type="button" class="button gs-customers-button">' . esc_html__('Customers', 'guru-support-desk') . '</button>';
+        }
         echo '<button type="button" class="button gs-check-mail">' . esc_html__('Check Mail Now', 'guru-support-desk') . '</button>';
         echo '</div></div>';
 
@@ -541,8 +630,17 @@ final class Guru_Support_Desk_Admin {
         }
 
         echo '<div class="gs-ticket-results" aria-live="polite">';
-        $this->render_ticket_results($filter, $search, $page);
+        $this->render_ticket_results($filter, $search, $page, $criteria);
         echo '</div>';
+    }
+
+    private function valid_filter_date($date) {
+        if (!is_string($date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+            return false;
+        }
+
+        list($year, $month, $day) = array_map('intval', explode('-', $date));
+        return checkdate($month, $day, $year);
     }
 
     private function render_ticket_search($search) {
@@ -561,9 +659,9 @@ final class Guru_Support_Desk_Admin {
         echo '</div>';
     }
 
-    private function render_ticket_results($filter, $search = '', $page = 1) {
+    private function render_ticket_results($filter, $search = '', $page = 1, $criteria = array()) {
         $scope_id = $this->ticket_scope_id();
-        $result = Guru_Support_Desk_DB::query_tickets($filter, $search, $page, 20, $scope_id);
+        $result = Guru_Support_Desk_DB::query_tickets($filter, $search, $page, 20, $scope_id, $criteria);
         $page = (int) $result['page'];
         $counts = Guru_Support_Desk_DB::status_counts($scope_id);
         $can_bulk_delete = current_user_can('guru_support_delete_tickets');
@@ -572,12 +670,51 @@ final class Guru_Support_Desk_Admin {
         $show_select = in_array($filter, array('working', 'closed'), true) || ('trash' === $filter && $can_bulk_delete);
         $columns = $show_select ? 7 : 6;
 
-        if (in_array($filter, array('working', 'closed'), true)) {
-            $bulk_trash_label = 'working' === $filter
-                ? __('Move to Trash', 'guru-support-desk')
-                : __('Move Selected to Trash', 'guru-support-desk');
+        if ('working' === $filter) {
+            $queue_status = isset($criteria['status']) ? $criteria['status'] : '';
+            $priority = isset($criteria['priority']) ? $criteria['priority'] : '';
+            $date_from = isset($criteria['date_from']) ? $criteria['date_from'] : '';
+            $date_to = isset($criteria['date_to']) ? $criteria['date_to'] : '';
+
+            echo '<div class="gs-bulk-actions gs-working-toolbar">';
+            echo '<div class="gs-working-toolbar-left">';
+            echo '<button type="button" class="button gs-bulk-trash-selected" data-label="' . esc_attr__('Move to Trash', 'guru-support-desk') . '" disabled>' . esc_html__('Move to Trash', 'guru-support-desk') . '</button>';
+            echo '<span class="gs-bulk-selected-count" aria-live="polite"></span>';
+            echo '</div>';
+            echo '<form class="gs-working-filters" method="get">';
+            if (!$this->frontend_agent) {
+                echo '<input type="hidden" name="page" value="guru-support-desk">';
+            }
+            echo '<input type="hidden" name="filter" value="working">';
+            if ($search !== '') {
+                echo '<input type="hidden" name="search" value="' . esc_attr($search) . '">';
+            }
+
+            echo '<label><span>' . esc_html__('Status', 'guru-support-desk') . '</span><select name="queue_status">';
+            echo '<option value="">' . esc_html__('All Statuses', 'guru-support-desk') . '</option>';
+            foreach (array('new', 'open', 'pending', 'awaiting_reply') as $status_key) {
+                echo '<option value="' . esc_attr($status_key) . '"' . selected($queue_status, $status_key, false) . '>' . esc_html(Guru_Support_Desk_Core::status_label($status_key)) . '</option>';
+            }
+            echo '</select></label>';
+
+            echo '<label><span>' . esc_html__('Priority', 'guru-support-desk') . '</span><select name="priority">';
+            echo '<option value="">' . esc_html__('All Priorities', 'guru-support-desk') . '</option>';
+            foreach (array('urgent' => __('Urgent', 'guru-support-desk'), 'high' => __('High', 'guru-support-desk'), 'normal' => __('Normal', 'guru-support-desk'), 'low' => __('Low', 'guru-support-desk')) as $priority_key => $priority_label) {
+                echo '<option value="' . esc_attr($priority_key) . '"' . selected($priority, $priority_key, false) . '>' . esc_html($priority_label) . '</option>';
+            }
+            echo '</select></label>';
+
+            echo '<label><span>' . esc_html__('From', 'guru-support-desk') . '</span><input type="date" name="date_from" value="' . esc_attr($date_from) . '"></label>';
+            echo '<label><span>' . esc_html__('To', 'guru-support-desk') . '</span><input type="date" name="date_to" value="' . esc_attr($date_to) . '"' . (!$date_from ? ' disabled' : '') . '></label>';
+            echo '<button type="submit" class="button button-primary">' . esc_html__('Filter', 'guru-support-desk') . '</button>';
+
+            $clear_url = $this->frontend_agent ? '?filter=working' : admin_url('admin.php?page=guru-support-desk');
+            echo '<a class="button gs-clear-filters" href="' . esc_url($clear_url) . '">' . esc_html__('Clear Filters', 'guru-support-desk') . '</a>';
+            echo '</form>';
+            echo '</div>';
+        } elseif ('closed' === $filter) {
             echo '<div class="gs-bulk-actions">';
-            echo '<button type="button" class="button gs-bulk-trash-selected" data-label="' . esc_attr($bulk_trash_label) . '" disabled>' . esc_html($bulk_trash_label) . '</button>';
+            echo '<button type="button" class="button gs-bulk-trash-selected" data-label="' . esc_attr__('Move Selected to Trash', 'guru-support-desk') . '" disabled>' . esc_html__('Move Selected to Trash', 'guru-support-desk') . '</button>';
             echo '<span class="gs-bulk-selected-count" aria-live="polite"></span>';
             echo '</div>';
         } elseif ('trash' === $filter && $can_bulk_delete) {
@@ -605,11 +742,19 @@ final class Guru_Support_Desk_Admin {
             echo '<tr><td colspan="' . (int) $columns . '">' . esc_html__('No tickets found.', 'guru-support-desk') . '</td></tr>';
         }
 
+        $trash_pair_index = 0;
+        $customer_ticket_counts = array();
         foreach ($result['items'] as $ticket) {
             $level = Guru_Support_Desk_Core::needs_reply_level($ticket);
             $customer_responded = Guru_Support_Desk_Core::customer_responded($ticket);
             $agent = get_user_by('id', (int) $ticket->agent_user_id);
             $row_class = in_array($level, array('attention', 'urgent'), true) ? 'gs-row-' . $level : '';
+            $trash_pair_class = '';
+            if ('trash' === $filter) {
+                $trash_pair_index++;
+                $trash_pair_class = 'gs-trash-pair gs-trash-pair-' . (1 === $trash_pair_index % 2 ? 'odd' : 'even');
+                $row_class = trim($row_class . ' ' . $trash_pair_class);
+            }
             echo '<tr class="' . esc_attr($row_class) . '">';
             if ($show_select) {
                 /* translators: %s: Ticket number. */
@@ -618,6 +763,11 @@ final class Guru_Support_Desk_Admin {
             }
             echo '<td class="gs-col-ticket"><button type="button" class="gs-ticket-link" data-ticket="' . (int) $ticket->id . '">' . esc_html($ticket->ticket_number) . '</button></td>';
             echo '<td class="gs-col-status"><div class="gs-status-stack"><div class="gs-status-badges"><span class="gs-status gs-status-' . esc_attr($ticket->status) . '">' . esc_html(Guru_Support_Desk_Core::status_label($ticket->status)) . '</span>';
+            $ticket_priority = !empty($ticket->priority) ? sanitize_key($ticket->priority) : 'normal';
+            if (!in_array($ticket_priority, array('urgent', 'high', 'normal', 'low'), true)) {
+                $ticket_priority = 'normal';
+            }
+            echo '<span class="gs-priority gs-priority-' . esc_attr($ticket_priority) . '">' . esc_html(ucfirst($ticket_priority)) . '</span>';
             if ('trash' === $filter) {
                 echo ' <span class="gs-trash-label">' . esc_html__('Trashed', 'guru-support-desk') . '</span>';
             } else {
@@ -642,7 +792,15 @@ final class Guru_Support_Desk_Admin {
             }
             echo '</div></td>';
             $customer_name = Guru_Support_Desk_Core::customer_display_name((int) $ticket->customer_user_id, $ticket->customer_email, $ticket->customer_name);
-            echo '<td class="gs-col-customer"><strong>' . esc_html($customer_name ?: $ticket->customer_email) . '</strong><br><small>' . esc_html($ticket->customer_email) . '</small></td>';
+            echo '<td class="gs-col-customer"><strong>' . esc_html($customer_name ?: $ticket->customer_email) . '</strong>';
+            if (!$this->frontend_agent || $this->customer_access_allowed((int) $ticket->customer_user_id)) {
+                $customer_count_key = (int) $ticket->customer_user_id . '|' . strtolower((string) $ticket->customer_email);
+                if (!isset($customer_ticket_counts[$customer_count_key])) {
+                    $customer_ticket_counts[$customer_count_key] = $this->customer_ticket_count((int) $ticket->customer_user_id, $ticket->customer_email);
+                }
+                echo ' <span class="gs-customer-ticket-count">(<a href="#" class="gs-customer-count-link gs-customer-link" data-user="' . (int) $ticket->customer_user_id . '" data-email="' . esc_attr($ticket->customer_email) . '">' . (int) $customer_ticket_counts[$customer_count_key] . '</a>)</span>';
+            }
+            echo '<br><small>' . esc_html($ticket->customer_email) . '</small></td>';
             echo '<td class="gs-col-subject">' . esc_html($ticket->subject) . '</td>';
             echo '<td class="gs-col-agent">';
             if ($can_assign) {
@@ -657,7 +815,7 @@ final class Guru_Support_Desk_Admin {
             echo '</tr>';
 
             if ('trash' === $filter) {
-                echo '<tr class="gs-trash-actions"><td colspan="' . (int) $columns . '">';
+                echo '<tr class="gs-trash-actions ' . esc_attr($trash_pair_class) . '"><td colspan="' . (int) $columns . '">';
                 echo '<button type="button" class="button gs-restore-ticket" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Restore', 'guru-support-desk') . '</button> ';
                 if ($can_bulk_delete) {
                     echo '<button type="button" class="button gs-delete-ticket gs-button-danger-outline" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Delete Permanently', 'guru-support-desk') . '</button>';
@@ -690,6 +848,30 @@ final class Guru_Support_Desk_Admin {
             return;
         }
 
+        if (!empty($ticket->merged_into_ticket_id)) {
+            $destination = Guru_Support_Desk_DB::get_ticket((int) $ticket->merged_into_ticket_id);
+            echo '<div class="gs-section-head"><div><h2>' . esc_html($ticket->ticket_number . ' - ' . $ticket->subject) . '</h2></div></div>';
+            echo '<div class="gs-card gs-merged-ticket-notice">';
+            if ($destination && $this->ticket_access_allowed($destination)) {
+                echo '<p><strong>' . esc_html__('This ticket was merged into another ticket.', 'guru-support-desk') . '</strong></p>';
+                echo '<p>' . esc_html(sprintf(
+                    /* translators: %s: Destination ticket number. */
+                    __('The conversation is now part of %s.', 'guru-support-desk'),
+                    $destination->ticket_number
+                )) . '</p>';
+                echo '<button type="button" class="button button-primary gs-ticket-link" data-ticket="' . (int) $destination->id . '">' . esc_html(sprintf(
+                    /* translators: %s: Destination ticket number. */
+                    __('Open %s', 'guru-support-desk'),
+                    $destination->ticket_number
+                )) . '</button>';
+            } else {
+                echo '<p><strong>' . esc_html__('This ticket was merged into another ticket.', 'guru-support-desk') . '</strong></p>';
+            }
+            echo '</div>';
+            echo '<div class="gs-customer-back gs-customer-back-bottom gs-ticket-bottom-nav"><button type="button" class="button gs-back-tickets">&larr; ' . esc_html__('Back to Tickets', 'guru-support-desk') . '</button></div>';
+            return;
+        }
+
         if ($ticket->trashed_at) {
             echo '<div class="gs-section-head"><div><button type="button" class="button-link gs-back-tickets">&larr; ' . esc_html__('Back to Trash', 'guru-support-desk') . '</button>';
             echo '<h2>' . esc_html($ticket->ticket_number . ' - ' . $ticket->subject) . '</h2></div></div>';
@@ -717,7 +899,16 @@ final class Guru_Support_Desk_Admin {
         }
 
         echo '<div class="gs-section-head gs-ticket-edit-head"><div>';
-        echo '<h2>' . esc_html($ticket->ticket_number . ' - ' . $ticket->subject) . '</h2>';
+        echo '<div class="gs-ticket-subject-wrap" data-ticket="' . (int) $ticket->id . '">';
+        echo '<h2><span class="gs-ticket-number">' . esc_html($ticket->ticket_number) . ' - </span><span class="gs-ticket-subject-text">' . esc_html($ticket->subject) . '</span> <button type="button" class="button-link gs-edit-ticket-subject">' . esc_html__('Edit Subject', 'guru-support-desk') . '</button></h2>';
+        echo '<div class="gs-ticket-subject-editor" hidden>';
+        echo '<input type="text" class="gs-ticket-subject-input" value="' . esc_attr($ticket->subject) . '" maxlength="255">';
+        echo '<button type="button" class="button button-primary button-small gs-save-ticket-subject">' . esc_html__('Save', 'guru-support-desk') . '</button> ';
+        echo '<button type="button" class="button button-small gs-cancel-ticket-subject">' . esc_html__('Cancel', 'guru-support-desk') . '</button>';
+        echo '</div></div>';
+        if ($this->frontend_agent) {
+            echo '<div class="gs-customer-back gs-ticket-top-back"><button type="button" class="button gs-back-tickets">&larr; ' . esc_html__('Back to Tickets', 'guru-support-desk') . '</button></div>';
+        }
         echo '<div class="gs-ticket-actions">';
         echo '<label>' . esc_html__('Status', 'guru-support-desk') . '<select class="gs-ticket-status" data-ticket="' . (int) $ticket->id . '">';
         foreach (array('new', 'open', 'pending', 'awaiting_reply', 'closed') as $status) {
@@ -744,7 +935,12 @@ final class Guru_Support_Desk_Admin {
         echo '<div class="gs-card gs-ticket-customer-card"><h3>' . esc_html__('Customer', 'guru-support-desk') . '</h3>';
         $customer_name = Guru_Support_Desk_Core::customer_display_name((int) $ticket->customer_user_id, $ticket->customer_email, $ticket->customer_name);
         $customer_website = Guru_Support_Desk_Core::customer_website($customer_user);
-        echo '<p><strong>' . esc_html($customer_name ?: $ticket->customer_email) . '</strong><br><a href="mailto:' . esc_attr($ticket->customer_email) . '">' . esc_html($ticket->customer_email) . '</a>';
+        echo '<p><strong>' . esc_html($customer_name ?: $ticket->customer_email) . '</strong>';
+        if ($this->frontend_agent && $this->customer_access_allowed((int) $ticket->customer_user_id)) {
+            $customer_ticket_count = $this->customer_ticket_count((int) $ticket->customer_user_id, $ticket->customer_email);
+            echo ' <span class="gs-customer-ticket-count">(<a href="#" class="gs-customer-count-link gs-customer-link" data-user="' . (int) $ticket->customer_user_id . '" data-email="' . esc_attr($ticket->customer_email) . '">' . (int) $customer_ticket_count . '</a>)</span>';
+        }
+        echo '<br><a href="mailto:' . esc_attr($ticket->customer_email) . '">' . esc_html($ticket->customer_email) . '</a>';
         if ($customer_website) {
             echo '<br><span><strong>' . esc_html__('Website:', 'guru-support-desk') . '</strong> <a href="' . esc_url($customer_website) . '" target="_blank" rel="noopener noreferrer">' . esc_html($customer_website) . '</a></span>';
         }
@@ -802,7 +998,18 @@ final class Guru_Support_Desk_Admin {
 
         echo '<textarea id="gs-agent-reply" class="gs-rich-editor" data-ticket="' . (int) $ticket->id . '" rows="8"></textarea>';
         echo '<p class="gs-agent-attachment-row"><input type="file" id="gs-agent-attachments" multiple></p>';
+        $ticket_priority = !empty($ticket->priority) ? sanitize_key($ticket->priority) : 'normal';
+        if (!in_array($ticket_priority, array('urgent', 'high', 'normal', 'low'), true)) {
+            $ticket_priority = 'normal';
+        }
+        echo '<div class="gs-ticket-priority-field"><label for="gs-ticket-priority">' . esc_html__('Priority', 'guru-support-desk') . '</label>';
+        echo '<select id="gs-ticket-priority" class="gs-ticket-priority" data-ticket="' . (int) $ticket->id . '" data-saved-priority="' . esc_attr($ticket_priority) . '">';
+        foreach (array('urgent' => __('Urgent', 'guru-support-desk'), 'high' => __('High', 'guru-support-desk'), 'normal' => __('Normal', 'guru-support-desk'), 'low' => __('Low', 'guru-support-desk')) as $priority_key => $priority_label) {
+            echo '<option value="' . esc_attr($priority_key) . '"' . selected($ticket_priority, $priority_key, false) . '>' . esc_html($priority_label) . '</option>';
+        }
+        echo '</select></div>';
         echo '<div class="gs-reply-actions gs-composer-actions">';
+        echo '<button type="button" class="button gs-priority-save" data-ticket="' . (int) $ticket->id . '" hidden>' . esc_html__('Save', 'guru-support-desk') . '</button>';
         echo '<button type="button" class="button button-primary gs-composer-submit" data-ticket="' . (int) $ticket->id . '" data-reply-label="' . esc_attr__('Send Reply', 'guru-support-desk') . '" data-note-label="' . esc_attr__('Save', 'guru-support-desk') . '">' . esc_html__('Send Reply', 'guru-support-desk') . '</button>';
         echo '<span class="gs-composer-status-text">' . esc_html__('and set status as', 'guru-support-desk') . '</span>';
         echo '<label class="screen-reader-text" for="gs-composer-status">' . esc_html__('Ticket status after action', 'guru-support-desk') . '</label>';
@@ -815,9 +1022,21 @@ final class Guru_Support_Desk_Admin {
         echo '<button type="button" class="button gs-send-reply-close" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Send Reply & Close', 'guru-support-desk') . '</button>';
         echo '<button type="button" class="button gs-close-ticket" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Close', 'guru-support-desk') . '</button>';
         echo '<button type="button" class="button gs-close-no-reply" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Close / No Reply', 'guru-support-desk') . '</button>';
+        echo '<button type="button" class="button gs-merge-ticket" data-ticket="' . (int) $ticket->id . '" data-ticket-number="' . esc_attr($ticket->ticket_number) . '">' . esc_html__('Merge', 'guru-support-desk') . '</button>';
+        echo '<button type="button" class="button gs-trash-ticket" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Trash', 'guru-support-desk') . '</button>';
         echo '</span></div>';
-        echo '</div></main></div>';
-        echo '<div class="gs-ticket-bottom-nav"><button type="button" class="button-link gs-back-tickets">&larr; ' . esc_html__('Back to Tickets', 'guru-support-desk') . '</button></div>';
+        echo '</div>';
+        echo '<div id="gs-merge-modal" class="gs-confirm-modal gs-merge-modal" hidden aria-hidden="true">';
+        echo '<div class="gs-confirm-dialog gs-merge-dialog" role="dialog" aria-modal="true" aria-labelledby="gs-merge-title">';
+        echo '<h2 id="gs-merge-title">' . esc_html__('Merge Ticket', 'guru-support-desk') . '</h2>';
+        echo '<p class="gs-merge-intro">' . esc_html__('Choose another ticket from this same customer to merge this ticket into.', 'guru-support-desk') . '</p>';
+        echo '<input type="search" class="gs-merge-search" placeholder="' . esc_attr__('Search ticket number or subject', 'guru-support-desk') . '" autocomplete="off">';
+        echo '<div class="gs-merge-results" data-source-ticket="' . (int) $ticket->id . '" data-source-number="' . esc_attr($ticket->ticket_number) . '" data-source-subject="' . esc_attr($ticket->subject) . '"></div>';
+        echo '<div class="gs-merge-direction" hidden></div>';
+        echo '<div class="gs-confirm-actions gs-merge-actions"><button type="button" class="button gs-merge-cancel">' . esc_html__('Cancel', 'guru-support-desk') . '</button></div>';
+        echo '</div></div>';
+        echo '</main></div>';
+        echo '<div class="gs-customer-back gs-customer-back-bottom gs-ticket-bottom-nav"><button type="button" class="button gs-back-tickets">&larr; ' . esc_html__('Back to Tickets', 'guru-support-desk') . '</button></div>';
     }
 
     private function render_message($message, $admin = false) {
@@ -976,13 +1195,343 @@ final class Guru_Support_Desk_Admin {
         echo '<button type="submit" class="button button-primary">' . esc_html__('Add Ticket', 'guru-support-desk') . '</button></div>';
         echo '</form></div></div>';
     }
+
+    private function frontend_customer_scope_agent_id() {
+        if (!$this->frontend_agent) {
+            return 0;
+        }
+
+        $user_id = get_current_user_id();
+        if (current_user_can('manage_options')) {
+            return 0;
+        }
+
+        $role = Guru_Support_Desk_Core::agent_role($user_id);
+        return in_array($role, array('main_agent', 'manager'), true) ? 0 : $user_id;
+    }
+
+    private function customer_access_allowed($user_id) {
+        if (!$this->frontend_agent) {
+            return true;
+        }
+
+        $agent_id = $this->frontend_customer_scope_agent_id();
+        if (!$agent_id) {
+            return true;
+        }
+
+        $user_id = (int) $user_id;
+        if (!$user_id) {
+            return false;
+        }
+
+        return absint(get_user_meta($user_id, 'guru_support_default_agent', true)) === $agent_id;
+    }
+
+    private function customer_ticket_count($user_id, $email) {
+        $criteria = array(
+            'customer_user' => (int) $user_id,
+            'customer_email' => sanitize_email($email),
+        );
+        $result = Guru_Support_Desk_DB::query_tickets(
+            'customer',
+            '',
+            1,
+            1,
+            $this->frontend_customer_scope_agent_id(),
+            $criteria
+        );
+        return (int) $result['total'];
+    }
+
+    private function render_frontend_customer_results($rows) {
+        echo '<div class="gs-table-wrap"><table class="gs-customer-table gs-front-customer-table"><thead><tr>';
+        echo '<th>' . esc_html__('Customer', 'guru-support-desk') . '</th>';
+        echo '<th>' . esc_html__('Email', 'guru-support-desk') . '</th>';
+        echo '<th>' . esc_html__('Assigned Agent', 'guru-support-desk') . '</th>';
+        echo '<th>' . esc_html__('Tickets', 'guru-support-desk') . '</th>';
+        echo '<th>' . esc_html__('Latest Activity', 'guru-support-desk') . '</th>';
+        echo '</tr></thead><tbody>';
+
+        if (!$rows) {
+            echo '<tr><td colspan="5">' . esc_html__('No customers found.', 'guru-support-desk') . '</td></tr>';
+        }
+
+        foreach ($rows as $row) {
+            $user = !empty($row->customer_user_id) ? get_user_by('id', (int) $row->customer_user_id) : null;
+            $name = $user ? $this->customer_display_name($user) : ($row->customer_name ?: $row->customer_email);
+            $assigned_id = $user ? absint(get_user_meta((int) $user->ID, 'guru_support_default_agent', true)) : 0;
+            $assigned_id = $assigned_id ?: Guru_Support_Desk_Core::main_agent_id();
+            $assigned = $assigned_id ? get_user_by('id', $assigned_id) : false;
+            $ticket_count = (int) $row->ticket_count;
+
+            echo '<tr>';
+            echo '<td><button type="button" class="gs-customer-link" data-user="' . (int) $row->customer_user_id . '" data-email="' . esc_attr($row->customer_email) . '"><strong>' . esc_html($name) . '</strong></button></td>';
+            echo '<td><a href="mailto:' . esc_attr($row->customer_email) . '">' . esc_html($row->customer_email) . '</a></td>';
+            echo '<td>';
+            if ($assigned instanceof WP_User) {
+                echo wp_kses_post($this->agent_name_html($assigned));
+            } else {
+                echo esc_html__('Former Agent', 'guru-support-desk');
+            }
+            echo '</td>';
+            echo '<td>' . (int) $ticket_count . '</td>';
+            echo '<td>' . esc_html(!empty($row->last_activity) ? self::display_time($row->last_activity) : '') . '</td>';
+            echo '</tr>';
+        }
+
+        echo '</tbody></table></div>';
+    }
+
+    private function render_frontend_customer_detail($user_id, $email, $args) {
+        $user_id = (int) $user_id;
+        $email = sanitize_email($email);
+        $user = $user_id ? get_user_by('id', $user_id) : null;
+
+        if (!$user && $email) {
+            $user = Guru_Support_Desk_Core::customer_for_email($email);
+            if ($user) {
+                $user_id = (int) $user->ID;
+            }
+        }
+
+        if (!$email && $user) {
+            $email = $this->customer_user_email($user);
+        }
+
+        if (!$this->customer_access_allowed($user_id)) {
+            echo '<div class="gs-front-card"><p>' . esc_html__('Customer not found or access denied.', 'guru-support-desk') . '</p></div>';
+            return;
+        }
+
+        $status = !empty($args['queue_status']) ? sanitize_key($args['queue_status']) : '';
+        $priority = !empty($args['priority']) ? sanitize_key($args['priority']) : '';
+        $date_from = !empty($args['date_from']) ? sanitize_text_field($args['date_from']) : '';
+        $date_to = !empty($args['date_to']) ? sanitize_text_field($args['date_to']) : '';
+        $page = !empty($args['paged']) ? max(1, (int) $args['paged']) : 1;
+
+        if (!in_array($status, array('new', 'open', 'pending', 'awaiting_reply', 'closed', 'trash'), true)) {
+            $status = '';
+        }
+        if (!in_array($priority, array('urgent', 'high', 'normal', 'low'), true)) {
+            $priority = '';
+        }
+        if (!$this->valid_filter_date($date_from)) {
+            $date_from = '';
+        }
+        if (!$date_from || !$this->valid_filter_date($date_to) || $date_to < $date_from) {
+            $date_to = '';
+        }
+
+        $criteria = array(
+            'status' => $status,
+            'priority' => $priority,
+            'date_from' => $date_from,
+            'date_to' => $date_to,
+            'customer_user' => $user_id,
+            'customer_email' => $email,
+        );
+
+        $result = Guru_Support_Desk_DB::query_tickets(
+            'customer',
+            '',
+            $page,
+            20,
+            $this->frontend_customer_scope_agent_id(),
+            $criteria
+        );
+
+        $summary_result = Guru_Support_Desk_DB::query_tickets(
+            'customer',
+            '',
+            1,
+            1,
+            $this->frontend_customer_scope_agent_id(),
+            array(
+                'customer_user' => $user_id,
+                'customer_email' => $email,
+            )
+        );
+
+        if (!$user && !$summary_result['total']) {
+            echo '<div class="gs-front-card"><p>' . esc_html__('Customer not found.', 'guru-support-desk') . '</p></div>';
+            return;
+        }
+
+        $name = $user ? $this->customer_display_name($user) : $email;
+        if (!$name && !empty($result['items'][0])) {
+            $name = $result['items'][0]->customer_name ?: $email;
+        }
+
+        $assigned_id = $user ? absint(get_user_meta($user_id, 'guru_support_default_agent', true)) : 0;
+        $assigned_id = $assigned_id ?: Guru_Support_Desk_Core::main_agent_id();
+        $assigned = $assigned_id ? get_user_by('id', $assigned_id) : false;
+
+        echo '<div class="gs-section-head"><div>';
+        echo '<div class="gs-customer-back gs-customer-back-top"><button type="button" class="button gs-back-tickets">&larr; ' . esc_html__('Back to Tickets', 'guru-support-desk') . '</button></div></div></div>';
+
+        echo '<div class="gs-customer-detail-grid">';
+        echo '<section class="gs-card">';
+        echo '<h3>' . esc_html($name ?: $email) . '</h3>';
+        echo '<p><a href="mailto:' . esc_attr($email) . '">' . esc_html($email) . '</a></p>';
+        echo '<p><strong>' . esc_html__('Assigned Agent:', 'guru-support-desk') . '</strong> ';
+        echo $assigned instanceof WP_User ? wp_kses_post($this->agent_name_html($assigned)) : esc_html__('Former Agent', 'guru-support-desk');
+        echo '</p></section>';
+        echo '<section class="gs-card"><h3>' . esc_html__('Support Summary', 'guru-support-desk') . '</h3>';
+        echo '<dl class="gs-customer-stats">';
+        echo '<div><dt>' . esc_html__('Total Tickets', 'guru-support-desk') . '</dt><dd>' . (int) $summary_result['total'] . '</dd></div>';
+        echo '<div><dt>' . esc_html__('Latest Activity', 'guru-support-desk') . '</dt><dd>' . esc_html(!empty($summary_result['items'][0]) ? self::display_time($summary_result['items'][0]->last_message_at) : __('No tickets yet', 'guru-support-desk')) . '</dd></div>';
+        echo '</dl></section></div>';
+
+        echo '<section class="gs-card gs-customer-history"><h3>' . esc_html__('Tickets', 'guru-support-desk') . '</h3>';
+        echo '<div class="gs-bulk-actions gs-working-toolbar gs-customer-ticket-toolbar">';
+        echo '<form class="gs-working-filters gs-customer-ticket-filters" method="get">';
+        echo '<input type="hidden" name="tab" value="customers">';
+        echo '<input type="hidden" name="customer_user" value="' . (int) $user_id . '">';
+        echo '<input type="hidden" name="customer_email" value="' . esc_attr($email) . '">';
+
+        echo '<label><span>' . esc_html__('Status', 'guru-support-desk') . '</span><select name="queue_status">';
+        echo '<option value="">' . esc_html__('All Statuses', 'guru-support-desk') . '</option>';
+        foreach (array('new', 'open', 'pending', 'awaiting_reply', 'closed') as $status_key) {
+            echo '<option value="' . esc_attr($status_key) . '"' . selected($status, $status_key, false) . '>' . esc_html(Guru_Support_Desk_Core::status_label($status_key)) . '</option>';
+        }
+        echo '<option value="trash"' . selected($status, 'trash', false) . '>' . esc_html__('Trash', 'guru-support-desk') . '</option>';
+        echo '</select></label>';
+
+        echo '<label><span>' . esc_html__('Priority', 'guru-support-desk') . '</span><select name="priority">';
+        echo '<option value="">' . esc_html__('All Priorities', 'guru-support-desk') . '</option>';
+        foreach (array('urgent' => __('Urgent', 'guru-support-desk'), 'high' => __('High', 'guru-support-desk'), 'normal' => __('Normal', 'guru-support-desk'), 'low' => __('Low', 'guru-support-desk')) as $priority_key => $priority_label) {
+            echo '<option value="' . esc_attr($priority_key) . '"' . selected($priority, $priority_key, false) . '>' . esc_html($priority_label) . '</option>';
+        }
+        echo '</select></label>';
+
+        echo '<label><span>' . esc_html__('From', 'guru-support-desk') . '</span><input type="date" name="date_from" value="' . esc_attr($date_from) . '"></label>';
+        echo '<label><span>' . esc_html__('To', 'guru-support-desk') . '</span><input type="date" name="date_to" value="' . esc_attr($date_to) . '"' . (!$date_from ? ' disabled' : '') . '></label>';
+        echo '<button type="submit" class="button button-primary">' . esc_html__('Filter', 'guru-support-desk') . '</button>';
+        $clear_url = add_query_arg(
+            array(
+                'tab' => 'customers',
+                'customer_user' => $user_id,
+                'customer_email' => $email,
+            ),
+            Guru_Support_Desk_Core::ticket_url()
+        );
+        echo '<a class="button gs-clear-filters" href="' . esc_url($clear_url) . '">' . esc_html__('Clear Filters', 'guru-support-desk') . '</a>';
+        echo '</form></div>';
+
+        $this->render_customer_ticket_table($result, $criteria);
+        echo '</section>';
+
+        echo '<div class="gs-customer-back gs-customer-back-bottom"><button type="button" class="button gs-back-tickets">&larr; ' . esc_html__('Back to Tickets', 'guru-support-desk') . '</button></div>';
+    }
+
+    private function render_customer_ticket_table($result, $criteria) {
+        $page = (int) $result['page'];
+        $can_assign = $this->can_reassign_current_user();
+        $agents = $can_assign ? $this->agent_users() : array();
+        $table_classes = $this->frontend_agent ? 'gs-ticket-table' : 'widefat fixed striped gs-ticket-table';
+
+        echo '<div class="gs-table-wrap"><table class="' . esc_attr($table_classes) . '" data-filter="customer" data-page="' . esc_attr($page) . '"><thead><tr>';
+        echo '<th class="gs-col-ticket">' . esc_html__('Ticket', 'guru-support-desk') . '</th>';
+        echo '<th class="gs-col-status">' . esc_html__('Status', 'guru-support-desk') . '</th>';
+        echo '<th class="gs-col-customer">' . esc_html__('Customer', 'guru-support-desk') . '</th>';
+        echo '<th class="gs-col-subject">' . esc_html__('Subject', 'guru-support-desk') . '</th>';
+        echo '<th class="gs-col-agent">' . esc_html__('Agent', 'guru-support-desk') . '</th>';
+        echo '<th class="gs-col-activity">' . esc_html__('Last Activity', 'guru-support-desk') . '</th>';
+        echo '</tr></thead><tbody>';
+
+        if (!$result['items']) {
+            echo '<tr><td colspan="6">' . esc_html__('No tickets found.', 'guru-support-desk') . '</td></tr>';
+        }
+
+        $trash_pair_index = 0;
+        foreach ($result['items'] as $ticket) {
+            $agent = get_user_by('id', (int) $ticket->agent_user_id);
+            $ticket_priority = !empty($ticket->priority) ? sanitize_key($ticket->priority) : 'normal';
+            if (!in_array($ticket_priority, array('urgent', 'high', 'normal', 'low'), true)) {
+                $ticket_priority = 'normal';
+            }
+
+            $trash_pair_class = '';
+            if (!empty($ticket->trashed_at)) {
+                $trash_pair_index++;
+                $trash_pair_class = 'gs-trash-pair gs-trash-pair-' . (1 === $trash_pair_index % 2 ? 'odd' : 'even');
+            }
+
+            echo '<tr' . ($trash_pair_class ? ' class="' . esc_attr($trash_pair_class) . '"' : '') . '>';
+            echo '<td class="gs-col-ticket"><button type="button" class="gs-ticket-link" data-ticket="' . (int) $ticket->id . '">' . esc_html($ticket->ticket_number) . '</button></td>';
+            echo '<td class="gs-col-status"><div class="gs-status-stack"><div class="gs-status-badges"><span class="gs-status gs-status-' . esc_attr($ticket->status) . '">' . esc_html(Guru_Support_Desk_Core::status_label($ticket->status)) . '</span>';
+            echo '<span class="gs-priority gs-priority-' . esc_attr($ticket_priority) . '">' . esc_html(ucfirst($ticket_priority)) . '</span>';
+            if (!empty($ticket->trashed_at)) {
+                echo '<span class="gs-trash-label">' . esc_html__('Trashed', 'guru-support-desk') . '</span>';
+            }
+            echo '</div></div></td>';
+
+            $customer_name = Guru_Support_Desk_Core::customer_display_name((int) $ticket->customer_user_id, $ticket->customer_email, $ticket->customer_name);
+            echo '<td class="gs-col-customer"><strong>' . esc_html($customer_name ?: $ticket->customer_email) . '</strong><br><small>' . esc_html($ticket->customer_email) . '</small></td>';
+            echo '<td class="gs-col-subject">' . esc_html($ticket->subject) . '</td>';
+            echo '<td class="gs-col-agent">';
+            if ($can_assign && empty($ticket->trashed_at)) {
+                $this->render_ticket_agent_select($ticket, $agents, 'gs-ticket-agent gs-ticket-agent-inline');
+            } else {
+                echo $agent ? wp_kses_post($this->agent_name_html($agent)) : esc_html__('Former Agent', 'guru-support-desk');
+            }
+            echo '</td>';
+            echo '<td class="gs-col-activity">' . esc_html(self::display_time($ticket->last_message_at)) . '</td>';
+            echo '</tr>';
+
+            if (!empty($ticket->trashed_at)) {
+                echo '<tr class="gs-trash-actions ' . esc_attr($trash_pair_class) . '"><td colspan="6">';
+                echo '<button type="button" class="button gs-restore-ticket" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Restore', 'guru-support-desk') . '</button>';
+                if (current_user_can('guru_support_delete_tickets')) {
+                    echo ' <button type="button" class="button gs-delete-ticket gs-button-danger-outline" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Delete Permanently', 'guru-support-desk') . '</button>';
+                }
+                echo '</td></tr>';
+            }
+        }
+
+        echo '</tbody></table></div>';
+
+        if ($result['pages'] > 1) {
+            echo '<nav class="gs-pagination gs-customer-ticket-pagination" aria-label="' . esc_attr__('Customer ticket pages', 'guru-support-desk') . '">';
+            for ($i = 1; $i <= $result['pages']; $i++) {
+                printf(
+                    '<button type="button" class="button gs-customer-ticket-page %s" data-page="%s" data-user="%d" data-email="%s"%s>%s</button>',
+                    $i === $page ? 'button-primary' : '',
+                    esc_attr($i),
+                    (int) $criteria['customer_user'],
+                    esc_attr($criteria['customer_email']),
+                    disabled($i, $page, false),
+                    esc_html($i)
+                );
+            }
+            echo '</nav>';
+        }
+    }
+
     private function render_customers($args) {
         $search = !empty($args['search']) ? sanitize_text_field($args['search']) : '';
         $customer_user = !empty($args['customer_user']) ? absint($args['customer_user']) : 0;
         $customer_email = !empty($args['customer_email']) ? sanitize_email($args['customer_email']) : '';
 
         if ($customer_user || $customer_email) {
-            $this->render_customer_detail($customer_user, $customer_email);
+            $this->render_customer_detail($customer_user, $customer_email, $args);
+            return;
+        }
+
+        if ($this->frontend_agent) {
+            echo '<div class="gs-section-head"><div><h2>' . esc_html__('Customers', 'guru-support-desk') . '</h2>';
+            echo '<p>' . esc_html__('Customers available to your support account.', 'guru-support-desk') . '</p>';
+            echo '<div class="gs-customer-back gs-customer-back-top"><button type="button" class="button gs-back-tickets">&larr; ' . esc_html__('Back to Tickets', 'guru-support-desk') . '</button></div></div></div>';
+            echo '<div class="gs-ticket-tools gs-customer-tools">';
+            echo '<form class="gs-ticket-search gs-customer-search">';
+            echo '<label class="gs-customer-search-label" for="gs-customer-search-input">' . esc_html__('Search Customers', 'guru-support-desk') . '</label>';
+            echo '<span class="gs-customer-search-field"><input id="gs-customer-search-input" type="search" name="search" value="' . esc_attr($search) . '" placeholder="' . esc_attr__('Name or email', 'guru-support-desk') . '" autocomplete="off" aria-busy="false"><span class="gs-customer-search-spinner" aria-hidden="true"></span></span>';
+            echo '</form></div>';
+            echo '<div class="gs-customer-results" aria-live="polite">';
+            $this->render_frontend_customer_results($this->customer_directory_rows($search));
+            echo '</div>';
+            echo '<div class="gs-customer-back gs-customer-back-bottom"><button type="button" class="button gs-back-tickets">&larr; ' . esc_html__('Back to Tickets', 'guru-support-desk') . '</button></div>';
             return;
         }
 
@@ -1002,6 +1551,11 @@ final class Guru_Support_Desk_Admin {
     }
 
     private function render_customer_results($rows, $search = '') {
+        if ($this->frontend_agent) {
+            $this->render_frontend_customer_results($rows);
+            return;
+        }
+
         echo '<div class="gs-table-wrap"><table class="widefat fixed striped gs-customer-table"><thead><tr>';
         echo '<th>' . esc_html__('Customer', 'guru-support-desk') . '</th>';
         echo '<th>' . esc_html__('Association', 'guru-support-desk') . '</th>';
@@ -1121,8 +1675,19 @@ final class Guru_Support_Desk_Admin {
 
     private function customer_directory_rows($search = '') {
         $directory = array();
+        $customer_user_ids = null;
+        $scope_agent_id = $this->frontend_customer_scope_agent_id();
 
-        foreach (Guru_Support_Desk_DB::customer_rows() as $row) {
+        if ($scope_agent_id) {
+            $customer_user_ids = get_users(array(
+                'fields' => 'ids',
+                'number' => -1,
+                'meta_key' => 'guru_support_default_agent',
+                'meta_value' => (string) $scope_agent_id,
+            ));
+        }
+
+        foreach (Guru_Support_Desk_DB::customer_rows($search, $customer_user_ids, $scope_agent_id) as $row) {
             $email = sanitize_email($row->customer_email);
             if (!$email) {
                 continue;
@@ -1173,6 +1738,13 @@ final class Guru_Support_Desk_Admin {
         }
 
         $rows = array_values($directory);
+
+        if ($this->frontend_agent) {
+            $rows = array_values(array_filter($rows, function ($row) {
+                return $this->customer_access_allowed((int) $row->customer_user_id);
+            }));
+        }
+
         if ('' !== $search) {
             $needle = strtolower($search);
             $rows = array_values(array_filter($rows, static function ($row) use ($needle) {
@@ -1271,7 +1843,12 @@ final class Guru_Support_Desk_Admin {
         echo '</select></span>';
     }
 
-    private function render_customer_detail($user_id, $email) {
+    private function render_customer_detail($user_id, $email, $args = array()) {
+        if ($this->frontend_agent) {
+            $this->render_frontend_customer_detail($user_id, $email, $args);
+            return;
+        }
+
         $user_id = (int) $user_id;
         $email = sanitize_email($email);
         $user = $user_id ? get_user_by('id', $user_id) : null;
@@ -1363,6 +1940,121 @@ final class Guru_Support_Desk_Admin {
         }
 
         echo '</tbody></table></div></section>';
+        echo '<div class="gs-customer-back gs-customer-back-bottom"><button type="button" class="button gs-back-tickets">&larr; ' . esc_html__('Back to Tickets', 'guru-support-desk') . '</button></div>';
+    }
+
+
+    private function render_activity($args = array()) {
+        $agent_id = !empty($args['activity_agent']) ? absint($args['activity_agent']) : 0;
+        $event = !empty($args['activity_event']) ? sanitize_key($args['activity_event']) : '';
+        $search = !empty($args['activity_search']) ? sanitize_text_field($args['activity_search']) : '';
+        $date_from = !empty($args['activity_from']) ? sanitize_text_field($args['activity_from']) : '';
+        $date_to = !empty($args['activity_to']) ? sanitize_text_field($args['activity_to']) : '';
+        $page = !empty($args['activity_page']) ? max(1, (int) $args['activity_page']) : 1;
+
+        if (!$this->valid_filter_date($date_from)) {
+            $date_from = '';
+        }
+        if (!$this->valid_filter_date($date_to) || ($date_from && $date_to < $date_from)) {
+            $date_to = '';
+        }
+
+        $criteria = array(
+            'actor_user_id' => $agent_id,
+            'event_type' => $event,
+            'search' => $search,
+            'date_from' => $date_from,
+            'date_to' => $date_to,
+        );
+        $result = Guru_Support_Desk_DB::query_activity($criteria, $page, 30);
+        $agents = $this->agent_users();
+        $event_types = Guru_Support_Desk_DB::activity_event_types();
+
+        echo '<div class="gs-section-head"><div><h2>' . esc_html__('Activity', 'guru-support-desk') . '</h2><p>' . esc_html__('Audit trail of important Guru Support Desk actions.', 'guru-support-desk') . '</p></div></div>';
+        echo '<form class="gs-card gs-activity-filters" method="get" action="' . esc_url(admin_url('admin.php')) . '">';
+        echo '<input type="hidden" name="page" value="guru-support-desk"><input type="hidden" name="tab" value="activity">';
+
+        echo '<label><span>' . esc_html__('Agent', 'guru-support-desk') . '</span><select name="activity_agent"><option value="0">' . esc_html__('All Agents', 'guru-support-desk') . '</option>';
+        foreach ($agents as $agent) {
+            echo '<option value="' . (int) $agent->ID . '"' . selected($agent_id, (int) $agent->ID, false) . '>' . esc_html($agent->display_name ?: $agent->user_login) . '</option>';
+        }
+        echo '</select></label>';
+
+        echo '<label><span>' . esc_html__('Event', 'guru-support-desk') . '</span><select name="activity_event"><option value="">' . esc_html__('All Events', 'guru-support-desk') . '</option>';
+        foreach ($event_types as $event_type) {
+            echo '<option value="' . esc_attr($event_type) . '"' . selected($event, $event_type, false) . '>' . esc_html(ucwords(str_replace('_', ' ', $event_type))) . '</option>';
+        }
+        echo '</select></label>';
+
+        echo '<label class="gs-activity-search"><span>' . esc_html__('Ticket / Customer', 'guru-support-desk') . '</span><input type="search" name="activity_search" value="' . esc_attr($search) . '" placeholder="' . esc_attr__('Ticket number, customer, or action', 'guru-support-desk') . '"></label>';
+        echo '<label><span>' . esc_html__('From', 'guru-support-desk') . '</span><input type="date" name="activity_from" value="' . esc_attr($date_from) . '"></label>';
+        echo '<label><span>' . esc_html__('To', 'guru-support-desk') . '</span><input type="date" name="activity_to" value="' . esc_attr($date_to) . '"></label>';
+        echo '<div class="gs-activity-filter-actions"><button type="submit" class="button button-primary">' . esc_html__('Filter', 'guru-support-desk') . '</button><a class="button" href="' . esc_url(admin_url('admin.php?page=guru-support-desk&tab=activity')) . '">' . esc_html__('Clear Filters', 'guru-support-desk') . '</a></div>';
+        echo '</form>';
+
+        echo '<div class="gs-table-wrap"><table class="widefat striped gs-activity-table"><thead><tr><th>' . esc_html__('Date / Time', 'guru-support-desk') . '</th><th>' . esc_html__('Agent', 'guru-support-desk') . '</th><th>' . esc_html__('Action', 'guru-support-desk') . '</th><th>' . esc_html__('Ticket', 'guru-support-desk') . '</th><th>' . esc_html__('Customer', 'guru-support-desk') . '</th></tr></thead><tbody>';
+        if (!$result['items']) {
+            echo '<tr><td colspan="5">' . esc_html__('No activity found.', 'guru-support-desk') . '</td></tr>';
+        }
+        foreach ($result['items'] as $item) {
+            $actor = $item->actor_user_id ? get_user_by('id', (int) $item->actor_user_id) : false;
+            $actor_name = $actor instanceof WP_User ? ($actor->display_name ?: $actor->user_login) : __('System', 'guru-support-desk');
+            echo '<tr><td>' . esc_html(self::display_time($item->created_at)) . '</td><td>' . esc_html($actor_name) . '</td>';
+            echo '<td><strong>' . esc_html(ucwords(str_replace('_', ' ', $item->event_type))) . '</strong><br><span>' . esc_html($item->message) . '</span></td><td>';
+            if ($item->ticket_id && Guru_Support_Desk_DB::get_ticket((int) $item->ticket_id)) {
+                echo '<button type="button" class="gs-ticket-link" data-ticket="' . (int) $item->ticket_id . '">' . esc_html($item->ticket_number ?: ('#' . (int) $item->ticket_id)) . '</button>';
+            } else {
+                echo esc_html($item->ticket_number);
+            }
+            echo '</td><td>';
+            if ($item->customer_name) {
+                echo '<strong>' . esc_html($item->customer_name) . '</strong>';
+            }
+            if ($item->customer_email) {
+                echo ($item->customer_name ? '<br>' : '') . '<small>' . esc_html($item->customer_email) . '</small>';
+            }
+            echo '</td></tr>';
+        }
+        echo '</tbody></table></div>';
+
+        if ($result['pages'] > 1) {
+            echo '<nav class="gs-pagination" aria-label="' . esc_attr__('Activity pages', 'guru-support-desk') . '">';
+            for ($i = 1; $i <= $result['pages']; $i++) {
+                $url = add_query_arg(array_filter(array(
+                    'page' => 'guru-support-desk',
+                    'tab' => 'activity',
+                    'activity_agent' => $agent_id ?: null,
+                    'activity_event' => $event ?: null,
+                    'activity_search' => $search ?: null,
+                    'activity_from' => $date_from ?: null,
+                    'activity_to' => $date_to ?: null,
+                    'activity_page' => $i,
+                )), admin_url('admin.php'));
+                echo '<a class="button ' . ($i === (int) $result['page'] ? 'button-primary' : '') . '" href="' . esc_url($url) . '"' . ($i === (int) $result['page'] ? ' aria-current="page"' : '') . '>' . esc_html((string) $i) . '</a>';
+            }
+            echo '</nav>';
+        }
+    }
+
+    private function audit_ticket_event($event, $ticket, $message, $old_value = '', $new_value = '', $metadata = array()) {
+        if (!$ticket) {
+            return;
+        }
+        Guru_Support_Desk_DB::add_activity($event, $message, array(
+            'ticket_id' => (int) $ticket->id,
+            'ticket_number' => (string) $ticket->ticket_number,
+            'customer_user_id' => (int) $ticket->customer_user_id,
+            'customer_name' => (string) $ticket->customer_name,
+            'customer_email' => (string) $ticket->customer_email,
+            'old_value' => $old_value,
+            'new_value' => $new_value,
+            'metadata' => $metadata,
+        ));
+    }
+
+    private function audit_user_name($user_id) {
+        $user = $user_id ? get_user_by('id', (int) $user_id) : false;
+        return $user instanceof WP_User ? ($user->display_name ?: $user->user_login) : __('Former Agent', 'guru-support-desk');
     }
 
     private function render_agents() {
@@ -1976,6 +2668,125 @@ final class Guru_Support_Desk_Admin {
         return $body;
     }
 
+    private function apply_posted_priority($ticket_id) {
+        check_ajax_referer('guru_support_admin', 'nonce');
+
+        if (!isset($_POST['priority'])) {
+            return;
+        }
+
+        $priority = sanitize_key(wp_unslash($_POST['priority']));
+        if (!in_array($priority, array('urgent', 'high', 'normal', 'low'), true)) {
+            wp_send_json_error(array('message' => __('Invalid ticket priority.', 'guru-support-desk')));
+        }
+
+        $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+        $old_priority = $ticket ? (string) $ticket->priority : '';
+        if ($old_priority === $priority) {
+            return;
+        }
+
+        if (!Guru_Support_Desk_DB::update_ticket($ticket_id, array('priority' => $priority))) {
+            wp_send_json_error(array('message' => __('Ticket priority could not be updated.', 'guru-support-desk')));
+        }
+
+        $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+        $this->audit_ticket_event(
+            'priority_changed',
+            $ticket,
+            sprintf(
+                /* translators: 1: Old priority, 2: New priority. */
+                __('Priority changed from %1$s to %2$s.', 'guru-support-desk'),
+                ucfirst($old_priority ?: 'normal'),
+                ucfirst($priority)
+            ),
+            $old_priority,
+            $priority
+        );
+    }
+
+    public function ajax_subject() {
+        check_ajax_referer('guru_support_admin', 'nonce');
+        $this->ajax_access();
+        $this->apply_ajax_agent_context(!empty($_POST['frontend_agent']));
+
+        if (!current_user_can('guru_support_manage_tickets')) {
+            wp_send_json_error(array('message' => __('Permission denied.', 'guru-support-desk')), 403);
+        }
+
+        $ticket_id = absint($_POST['ticket'] ?? 0);
+        $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+        $this->require_ticket_access($ticket);
+
+        if (!$ticket || $ticket->trashed_at || !empty($ticket->merged_into_ticket_id)) {
+            wp_send_json_error(array('message' => __('Ticket not found.', 'guru-support-desk')));
+        }
+
+        $subject = sanitize_text_field(wp_unslash($_POST['subject'] ?? ''));
+        $subject = trim($subject);
+        if ('' === $subject) {
+            wp_send_json_error(array('message' => __('Enter a ticket subject.', 'guru-support-desk')));
+        }
+
+        $old_subject = (string) $ticket->subject;
+        if ($old_subject === $subject) {
+            wp_send_json_success(array(
+                'message' => __('Ticket subject unchanged.', 'guru-support-desk'),
+                'subject' => $subject,
+            ));
+        }
+
+        if (!Guru_Support_Desk_DB::update_ticket($ticket_id, array('subject' => $subject))) {
+            wp_send_json_error(array('message' => __('Ticket subject could not be saved.', 'guru-support-desk')));
+        }
+
+        $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+        $this->audit_ticket_event(
+            'subject_changed',
+            $ticket,
+            sprintf(
+                /* translators: 1: Previous ticket subject, 2: New ticket subject. */
+                __('Ticket subject changed from "%1$s" to "%2$s".', 'guru-support-desk'),
+                $old_subject,
+                $subject
+            ),
+            $old_subject,
+            $subject
+        );
+
+        wp_send_json_success(array(
+            'message' => __('Ticket subject saved.', 'guru-support-desk'),
+            'subject' => $subject,
+        ));
+    }
+
+    public function ajax_priority() {
+        check_ajax_referer('guru_support_admin', 'nonce');
+        $this->ajax_access();
+        $this->apply_ajax_agent_context(!empty($_POST['frontend_agent']));
+
+        if (!current_user_can('guru_support_manage_tickets')) {
+            wp_send_json_error(array('message' => __('Permission denied.', 'guru-support-desk')), 403);
+        }
+
+        $ticket_id = absint($_POST['ticket'] ?? 0);
+        $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+        $this->require_ticket_access($ticket);
+
+        if ($ticket->trashed_at) {
+            wp_send_json_error(array('message' => __('Ticket not found.', 'guru-support-desk')));
+        }
+
+        $this->apply_posted_priority($ticket_id);
+        $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+
+        wp_send_json_success(array(
+            'message' => __('Ticket priority saved.', 'guru-support-desk'),
+            'priority' => $ticket->priority,
+            'stateHtml' => $this->ticket_state_html($ticket),
+        ));
+    }
+
     public function ajax_reply() {
         if (!headers_sent()) {
             header('X-Guru-Support-Desk: reply');
@@ -1994,6 +2805,8 @@ final class Guru_Support_Desk_Admin {
         if ($ticket->trashed_at) {
             wp_send_json_error(array('message' => __('Ticket not found.', 'guru-support-desk')));
         }
+        $old_status = (string) $ticket->status;
+        $this->apply_posted_priority($ticket_id);
         $body_b64 = isset($_POST['body_b64']) ? sanitize_text_field(wp_unslash($_POST['body_b64'])) : '';
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Rich HTML is KSES-filtered by the message save/send path.
         $posted_body = isset($_POST['body']) ? wp_unslash($_POST['body']) : '';
@@ -2046,6 +2859,25 @@ final class Guru_Support_Desk_Admin {
         ob_start();
         $this->render_message($result, true);
         $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+        if ($old_status !== (string) $ticket->status) {
+            $this->audit_ticket_event(
+                'status_changed',
+                $ticket,
+                sprintf(
+                    /* translators: 1: Old status, 2: New status. */
+                    __('Status changed from %1$s to %2$s.', 'guru-support-desk'),
+                    Guru_Support_Desk_Core::status_label($old_status),
+                    Guru_Support_Desk_Core::status_label($ticket->status)
+                ),
+                $old_status,
+                (string) $ticket->status
+            );
+        }
+        $this->audit_ticket_event(
+            $close_after_send ? 'reply_sent_closed' : 'reply_sent',
+            $ticket,
+            $close_after_send ? __('Reply sent and ticket closed.', 'guru-support-desk') : __('Reply sent.', 'guru-support-desk')
+        );
         wp_send_json_success(array(
             'message' => $close_after_send ? __('Reply sent and ticket closed.', 'guru-support-desk') : __('Reply sent.', 'guru-support-desk'),
             'html' => ob_get_clean(),
@@ -2116,6 +2948,8 @@ final class Guru_Support_Desk_Admin {
         if ($ticket->trashed_at) {
             wp_send_json_error(array('message' => __('Ticket not found.', 'guru-support-desk')));
         }
+        $old_status = (string) $ticket->status;
+        $this->apply_posted_priority($ticket_id);
 
         $allowed_statuses = array_values(array_unique(array($ticket->status, 'open', 'pending')));
         if (!in_array($status, $allowed_statuses, true)) {
@@ -2160,6 +2994,21 @@ final class Guru_Support_Desk_Admin {
         }
 
         $message = Guru_Support_Desk_DB::get_message($message_row_id);
+        if ($old_status !== (string) $updated->status) {
+            $this->audit_ticket_event(
+                'status_changed',
+                $updated,
+                sprintf(
+                    /* translators: 1: Old status, 2: New status. */
+                    __('Status changed from %1$s to %2$s.', 'guru-support-desk'),
+                    Guru_Support_Desk_Core::status_label($old_status),
+                    Guru_Support_Desk_Core::status_label($updated->status)
+                ),
+                $old_status,
+                (string) $updated->status
+            );
+        }
+        $this->audit_ticket_event('note_added', $updated, __('Internal note added.', 'guru-support-desk'));
         ob_start();
         $this->render_message($message, true);
         wp_send_json_success(array(
@@ -2187,6 +3036,8 @@ final class Guru_Support_Desk_Admin {
         if ($ticket->trashed_at) {
             wp_send_json_error(array('message' => __('Ticket not found.', 'guru-support-desk')));
         }
+        $old_status = (string) $ticket->status;
+        $this->apply_posted_priority($ticket_id);
 
         if ('closed' === $status && 'closed' !== $ticket->status) {
             $closed = Guru_Support_Desk_Mail::close_ticket_with_notification($ticket_id);
@@ -2195,6 +3046,18 @@ final class Guru_Support_Desk_Admin {
             }
 
             $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+            $this->audit_ticket_event(
+                'status_changed',
+                $ticket,
+                sprintf(
+                    /* translators: 1: Old status, 2: New status. */
+                    __('Status changed from %1$s to %2$s.', 'guru-support-desk'),
+                    Guru_Support_Desk_Core::status_label($old_status),
+                    Guru_Support_Desk_Core::status_label($ticket->status)
+                ),
+                $old_status,
+                (string) $ticket->status
+            );
             wp_send_json_success(array(
                 'message' => __('Ticket closed and customer notified.', 'guru-support-desk'),
                 'newCount' => $this->response_new_count(),
@@ -2219,6 +3082,21 @@ final class Guru_Support_Desk_Admin {
             wp_send_json_error(array('message' => $updated->get_error_message()));
         }
 
+        if ($old_status !== (string) $updated->status) {
+            $this->audit_ticket_event(
+                'status_changed',
+                $updated,
+                sprintf(
+                    /* translators: 1: Old status, 2: New status. */
+                    __('Status changed from %1$s to %2$s.', 'guru-support-desk'),
+                    Guru_Support_Desk_Core::status_label($old_status),
+                    Guru_Support_Desk_Core::status_label($updated->status)
+                ),
+                $old_status,
+                (string) $updated->status
+            );
+        }
+
         wp_send_json_success(array(
             'message' => __('Ticket status updated.', 'guru-support-desk'),
             'newCount' => $this->response_new_count(),
@@ -2239,6 +3117,8 @@ final class Guru_Support_Desk_Admin {
         if ($ticket->trashed_at) {
             wp_send_json_error(array('message' => __('Ticket not found.', 'guru-support-desk')));
         }
+        $old_status = (string) $ticket->status;
+        $this->apply_posted_priority($ticket_id);
 
         if ('closed' === $ticket->status) {
             wp_send_json_success(array(
@@ -2255,6 +3135,13 @@ final class Guru_Support_Desk_Admin {
         }
 
         $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+        $this->audit_ticket_event(
+            'ticket_closed_no_reply',
+            $ticket,
+            __('Ticket closed without sending a reply or closure email.', 'guru-support-desk'),
+            $old_status,
+            (string) $ticket->status
+        );
         wp_send_json_success(array(
             'message' => __('Ticket closed without sending a customer email.', 'guru-support-desk'),
             'newCount' => $this->response_new_count(),
@@ -2295,6 +3182,18 @@ final class Guru_Support_Desk_Admin {
         if (!$ticket->trashed_at) {
             Guru_Support_Desk_Mail::notify_reassignment($ticket, $old);
         }
+        $this->audit_ticket_event(
+            'ticket_assigned',
+            $ticket,
+            sprintf(
+                /* translators: 1: Previous agent name, 2: New agent name. */
+                __('Ticket assigned from %1$s to %2$s.', 'guru-support-desk'),
+                $this->audit_user_name($old),
+                $this->audit_user_name($agent_id)
+            ),
+            (string) $old,
+            (string) $agent_id
+        );
         Guru_Support_Desk_Log::info(
             'ticket_reassigned',
             __('A support ticket was reassigned.', 'guru-support-desk'),
@@ -2312,6 +3211,106 @@ final class Guru_Support_Desk_Admin {
         ));
     }
 
+
+    public function ajax_merge_candidates() {
+        check_ajax_referer('guru_support_admin', 'nonce');
+        $this->ajax_access();
+        $this->apply_ajax_agent_context(!empty($_POST['frontend_agent']));
+
+        $source_id = absint($_POST['ticket'] ?? 0);
+        $search = sanitize_text_field(wp_unslash($_POST['search'] ?? ''));
+        $source = Guru_Support_Desk_DB::get_ticket($source_id);
+        $this->require_ticket_access($source);
+
+        if (!$source || $source->trashed_at || !empty($source->merged_into_ticket_id)) {
+            wp_send_json_error(array('message' => __('This ticket cannot be merged.', 'guru-support-desk')));
+        }
+
+        $items = array();
+        foreach (Guru_Support_Desk_DB::merge_candidates($source_id, $search) as $candidate) {
+            $full = Guru_Support_Desk_DB::get_ticket((int) $candidate->id);
+            if (!$full || !$this->ticket_access_allowed($full)) {
+                continue;
+            }
+            $items[] = array(
+                'id' => (int) $candidate->id,
+                'ticketNumber' => (string) $candidate->ticket_number,
+                'subject' => (string) $candidate->subject,
+                'status' => Guru_Support_Desk_Core::status_label($candidate->status),
+                'priority' => ucfirst((string) $candidate->priority),
+                'lastActivity' => self::display_time($candidate->last_message_at),
+            );
+        }
+
+        wp_send_json_success(array('items' => $items));
+    }
+
+    public function ajax_merge() {
+        check_ajax_referer('guru_support_admin', 'nonce');
+        $this->ajax_access();
+        $this->apply_ajax_agent_context(!empty($_POST['frontend_agent']));
+
+        $source_id = absint($_POST['source'] ?? 0);
+        $destination_id = absint($_POST['destination'] ?? 0);
+        $source = Guru_Support_Desk_DB::get_ticket($source_id);
+        $destination = Guru_Support_Desk_DB::get_ticket($destination_id);
+        $this->require_ticket_access($source);
+        $this->require_ticket_access($destination);
+
+        if (!$source || !$destination || $source_id === $destination_id) {
+            wp_send_json_error(array('message' => __('Choose a valid destination ticket.', 'guru-support-desk')));
+        }
+        if ($source->trashed_at || $destination->trashed_at || !empty($source->merged_into_ticket_id) || !empty($destination->merged_into_ticket_id)) {
+            wp_send_json_error(array('message' => __('Only active, unmerged tickets can be merged.', 'guru-support-desk')));
+        }
+        if (!Guru_Support_Desk_DB::same_merge_customer($source, $destination)) {
+            wp_send_json_error(array('message' => __('Free ticket merging is limited to tickets from the same customer or email address.', 'guru-support-desk')));
+        }
+
+        $result = Guru_Support_Desk_DB::merge_tickets($source_id, $destination_id, get_current_user_id());
+        if (is_wp_error($result)) {
+            wp_send_json_error(array('message' => $result->get_error_message()));
+        }
+
+        $destination = $result['destination'];
+        Guru_Support_Desk_DB::add_activity(
+            'tickets_merged',
+            sprintf(
+                /* translators: 1: Source ticket number, 2: Destination ticket number. */
+                __('Ticket %1$s was merged into %2$s.', 'guru-support-desk'),
+                $source->ticket_number,
+                $destination->ticket_number
+            ),
+            array(
+                'ticket_id' => (int) $destination->id,
+                'ticket_number' => (string) $destination->ticket_number,
+                'customer_user_id' => (int) $destination->customer_user_id,
+                'customer_name' => (string) $destination->customer_name,
+                'customer_email' => (string) $destination->customer_email,
+                'old_value' => (string) $source->ticket_number,
+                'new_value' => (string) $destination->ticket_number,
+                'metadata' => array(
+                    'source_ticket_id' => (int) $source->id,
+                    'source_ticket_number' => (string) $source->ticket_number,
+                    'destination_ticket_id' => (int) $destination->id,
+                    'destination_ticket_number' => (string) $destination->ticket_number,
+                ),
+            )
+        );
+
+        wp_send_json_success(array(
+            'message' => sprintf(
+                /* translators: 1: Source ticket number, 2: Destination ticket number. */
+                __('%1$s was merged into %2$s.', 'guru-support-desk'),
+                $source->ticket_number,
+                $destination->ticket_number
+            ),
+            'destination' => (int) $destination->id,
+            'destinationNumber' => (string) $destination->ticket_number,
+            'newCount' => $this->response_new_count(),
+        ));
+    }
+
     public function ajax_trash() {
         check_ajax_referer('guru_support_admin', 'nonce');
         $this->ajax_access();
@@ -2322,8 +3321,25 @@ final class Guru_Support_Desk_Admin {
         if (!$ticket) {
             wp_send_json_error(array('message' => __('Ticket not found.', 'guru-support-desk')));
         }
+        $this->apply_posted_priority($ticket_id);
+        $chain_count = count(Guru_Support_Desk_DB::merged_chain_ids($ticket_id));
         Guru_Support_Desk_DB::trash_ticket($ticket_id, get_current_user_id());
         Guru_Support_Desk_Mail::delete_ticket_server_mail($ticket_id);
+        $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+        $this->audit_ticket_event(
+            'ticket_trashed',
+            $ticket,
+            $chain_count > 1
+                ? sprintf(
+                    /* translators: %d: Number of tickets in the merged chain. */
+                    __('Ticket moved to Trash with %d tickets in its merged history.', 'guru-support-desk'),
+                    $chain_count
+                )
+                : __('Ticket moved to Trash.', 'guru-support-desk'),
+            '',
+            '',
+            array('merged_chain_count' => $chain_count)
+        );
         wp_send_json_success(array('message' => __('Ticket moved to Trash.', 'guru-support-desk'), 'newCount' => $this->response_new_count()));
     }
 
@@ -2337,7 +3353,23 @@ final class Guru_Support_Desk_Admin {
         if (!$ticket) {
             wp_send_json_error(array('message' => __('Ticket not found.', 'guru-support-desk')));
         }
+        $chain_count = count(Guru_Support_Desk_DB::merged_chain_ids($ticket_id));
         Guru_Support_Desk_DB::restore_ticket($ticket_id);
+        $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+        $this->audit_ticket_event(
+            'ticket_restored',
+            $ticket,
+            $chain_count > 1
+                ? sprintf(
+                    /* translators: %d: Number of tickets in the merged chain. */
+                    __('Ticket restored from Trash with %d tickets in its merged history.', 'guru-support-desk'),
+                    $chain_count
+                )
+                : __('Ticket restored from Trash.', 'guru-support-desk'),
+            '',
+            '',
+            array('merged_chain_count' => $chain_count)
+        );
         wp_send_json_success(array('message' => __('Ticket restored.', 'guru-support-desk'), 'newCount' => $this->response_new_count()));
     }
 
@@ -2354,7 +3386,22 @@ final class Guru_Support_Desk_Admin {
         if (!$ticket->trashed_at) {
             wp_send_json_error(array('message' => __('Only tickets in the Trash can be permanently deleted.', 'guru-support-desk')));
         }
+        $chain_count = count(Guru_Support_Desk_DB::merged_chain_ids($ticket_id));
         Guru_Support_Desk_Mail::delete_ticket_server_mail($ticket_id);
+        $this->audit_ticket_event(
+            'ticket_deleted',
+            $ticket,
+            $chain_count > 1
+                ? sprintf(
+                    /* translators: %d: Number of tickets in the merged chain. */
+                    __('Ticket permanently deleted with %d tickets in its merged history.', 'guru-support-desk'),
+                    $chain_count
+                )
+                : __('Ticket permanently deleted.', 'guru-support-desk'),
+            '',
+            '',
+            array('merged_chain_count' => $chain_count)
+        );
         Guru_Support_Desk_DB::delete_ticket_permanently($ticket_id);
         wp_send_json_success(array('message' => __('Ticket permanently deleted.', 'guru-support-desk'), 'newCount' => $this->response_new_count()));
     }
@@ -2385,6 +3432,8 @@ final class Guru_Support_Desk_Admin {
         foreach ($ticket_ids as $ticket_id) {
             Guru_Support_Desk_DB::trash_ticket($ticket_id, get_current_user_id());
             Guru_Support_Desk_Mail::delete_ticket_server_mail($ticket_id);
+            $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+            $this->audit_ticket_event('ticket_trashed', $ticket, __('Ticket moved to Trash by bulk action.', 'guru-support-desk'));
         }
 
         $count = count($ticket_ids);
@@ -2421,8 +3470,10 @@ final class Guru_Support_Desk_Admin {
 
         $deleted = 0;
         foreach ($ticket_ids as $ticket_id) {
+            $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
             Guru_Support_Desk_Mail::delete_ticket_server_mail($ticket_id);
             if (Guru_Support_Desk_DB::delete_ticket_permanently($ticket_id)) {
+                $this->audit_ticket_event('ticket_deleted', $ticket, __('Ticket permanently deleted by bulk action.', 'guru-support-desk'));
                 $deleted++;
             }
         }
@@ -2459,8 +3510,10 @@ final class Guru_Support_Desk_Admin {
 
         $deleted = 0;
         foreach ($ticket_ids as $ticket_id) {
+            $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
             Guru_Support_Desk_Mail::delete_ticket_server_mail($ticket_id);
             if (Guru_Support_Desk_DB::delete_ticket_permanently($ticket_id)) {
+                $this->audit_ticket_event('ticket_deleted', $ticket, __('Ticket permanently deleted while emptying Trash.', 'guru-support-desk'));
                 $deleted++;
             }
         }
@@ -2546,6 +3599,9 @@ final class Guru_Support_Desk_Admin {
         if (is_wp_error($result)) {
             wp_send_json_error(array('message' => $result->get_error_message(), 'ticket' => $ticket->id));
         }
+
+        $this->audit_ticket_event('ticket_created', $ticket, __('Ticket created by support staff.', 'guru-support-desk'));
+        $this->audit_ticket_event('reply_sent', $ticket, __('Initial support message sent.', 'guru-support-desk'));
 
         wp_send_json_success(array(
             'message' => __('Ticket created and message sent.', 'guru-support-desk'),
@@ -2644,10 +3700,28 @@ final class Guru_Support_Desk_Admin {
         }
 
         $page = max(1, absint($_POST['paged'] ?? 1));
+        $criteria = array(
+            'status' => isset($_POST['queue_status']) ? sanitize_key(wp_unslash($_POST['queue_status'])) : '',
+            'priority' => isset($_POST['priority']) ? sanitize_key(wp_unslash($_POST['priority'])) : '',
+            'date_from' => isset($_POST['date_from']) ? sanitize_text_field(wp_unslash($_POST['date_from'])) : '',
+            'date_to' => isset($_POST['date_to']) ? sanitize_text_field(wp_unslash($_POST['date_to'])) : '',
+        );
+        if (!in_array($criteria['status'], array('new', 'open', 'pending', 'awaiting_reply'), true)) {
+            $criteria['status'] = '';
+        }
+        if (!in_array($criteria['priority'], array('urgent', 'high', 'normal', 'low'), true)) {
+            $criteria['priority'] = '';
+        }
+        if (!$this->valid_filter_date($criteria['date_from'])) {
+            $criteria['date_from'] = '';
+        }
+        if (!$criteria['date_from'] || !$this->valid_filter_date($criteria['date_to']) || $criteria['date_to'] < $criteria['date_from']) {
+            $criteria['date_to'] = '';
+        }
 
         try {
             ob_start();
-            $this->render_ticket_results($filter, $search, $page);
+            $this->render_ticket_results($filter, $search, $page, $criteria);
             $html = ob_get_clean();
         } catch (Throwable $e) {
             if (ob_get_level()) {
@@ -2702,6 +3776,7 @@ final class Guru_Support_Desk_Admin {
     public function ajax_customer_search() {
         check_ajax_referer('guru_support_admin', 'nonce');
         $this->ajax_access();
+        $this->apply_ajax_agent_context(!empty($_POST['frontend_agent']));
 
         $search = sanitize_text_field(wp_unslash($_POST['search'] ?? ''));
         if (strlen($search) > 100) {
@@ -2800,6 +3875,15 @@ final class Guru_Support_Desk_Admin {
             $role = 'support_agent';
         }
 
+        Guru_Support_Desk_DB::add_activity(
+            'support_agent_enabled',
+            sprintf(
+                /* translators: %s: Agent name. */
+                __('%s was enabled as a Support Agent.', 'guru-support-desk'),
+                $user->display_name ?: $user->user_login
+            ),
+            array('metadata' => array('agent_user_id' => $user_id, 'role' => $role))
+        );
         Guru_Support_Desk_Log::info(
             'support_agent_enabled',
             __('A WordPress user was enabled as a Support Agent.', 'guru-support-desk'),
@@ -2826,6 +3910,23 @@ final class Guru_Support_Desk_Admin {
             wp_send_json_error(array('message' => $result->get_error_message()));
         }
 
+        if ($old_view !== $result) {
+            Guru_Support_Desk_DB::add_activity(
+                'agent_view_changed',
+                sprintf(
+                    /* translators: 1: Agent name, 2: Old view, 3: New view. */
+                    __('%1$s ticket view changed from %2$s to %3$s.', 'guru-support-desk'),
+                    $this->audit_user_name($agent_id),
+                    $old_view,
+                    $result
+                ),
+                array(
+                    'old_value' => $old_view,
+                    'new_value' => $result,
+                    'metadata' => array('agent_user_id' => $agent_id),
+                )
+            );
+        }
         Guru_Support_Desk_Log::info(
             'agent_view_changed',
             __('A Support Agent ticket view was changed.', 'guru-support-desk'),
@@ -2856,6 +3957,23 @@ final class Guru_Support_Desk_Admin {
             wp_send_json_error(array('message' => $result->get_error_message()));
         }
 
+        if ($old_role !== $result['role']) {
+            Guru_Support_Desk_DB::add_activity(
+                'agent_role_changed',
+                sprintf(
+                    /* translators: 1: Agent name, 2: Old role, 3: New role. */
+                    __('%1$s role changed from %2$s to %3$s.', 'guru-support-desk'),
+                    $this->audit_user_name($agent_id),
+                    $old_role,
+                    $result['role']
+                ),
+                array(
+                    'old_value' => $old_role,
+                    'new_value' => $result['role'],
+                    'metadata' => array('agent_user_id' => $agent_id),
+                )
+            );
+        }
         Guru_Support_Desk_Log::info(
             'agent_role_changed',
             __('A Support Agent role was changed.', 'guru-support-desk'),
@@ -2932,6 +4050,22 @@ final class Guru_Support_Desk_Admin {
             wp_send_json_error(array('message' => $result->get_error_message()));
         }
 
+        Guru_Support_Desk_DB::add_activity(
+            'support_agent_disabled',
+            sprintf(
+                /* translators: 1: Disabled agent name, 2: Destination agent name. */
+                __('%1$s was disabled and tickets were reassigned to %2$s.', 'guru-support-desk'),
+                $this->audit_user_name($agent_id),
+                $this->audit_user_name($destination_id)
+            ),
+            array(
+                'metadata' => array(
+                    'agent_user_id' => $agent_id,
+                    'destination_agent_user_id' => $destination_id,
+                    'ticket_count' => $ticket_count,
+                ),
+            )
+        );
         Guru_Support_Desk_Log::info(
             'support_agent_disabled',
             __('A Support Agent was disabled and their tickets were reassigned.', 'guru-support-desk'),
@@ -2956,12 +4090,32 @@ final class Guru_Support_Desk_Admin {
         $this->ajax_access();
         $user_id = absint($_POST['user'] ?? 0);
         $agent_id = absint($_POST['agent'] ?? 0);
-        if (!$user_id || !get_user_by('id', $user_id)) {
+        $customer = $user_id ? get_user_by('id', $user_id) : false;
+        $old_agent_id = $customer ? absint(get_user_meta($user_id, 'guru_support_default_agent', true)) : 0;
+        if (!$customer) {
             wp_send_json_error(array('message' => __('Invalid customer.', 'guru-support-desk')));
         }
 
         if (!$agent_id) {
             delete_user_meta($user_id, 'guru_support_default_agent');
+            if ($old_agent_id) {
+                Guru_Support_Desk_DB::add_activity(
+                    'customer_agent_changed',
+                    sprintf(
+                        /* translators: 1: Customer name, 2: Old agent name. */
+                        __('%1$s default agent changed from %2$s to Main Agent.', 'guru-support-desk'),
+                        $this->customer_display_name($customer),
+                        $this->audit_user_name($old_agent_id)
+                    ),
+                    array(
+                        'customer_user_id' => $user_id,
+                        'customer_name' => $this->customer_display_name($customer),
+                        'customer_email' => $this->customer_user_email($customer),
+                        'old_value' => (string) $old_agent_id,
+                        'new_value' => '0',
+                    )
+                );
+            }
             wp_send_json_success(array('message' => __('Customer will use the Main Agent for future tickets.', 'guru-support-desk')));
         }
 
@@ -2970,6 +4124,25 @@ final class Guru_Support_Desk_Admin {
         }
 
         update_user_meta($user_id, 'guru_support_default_agent', $agent_id);
+        if ($old_agent_id !== $agent_id) {
+            Guru_Support_Desk_DB::add_activity(
+                'customer_agent_changed',
+                sprintf(
+                    /* translators: 1: Customer name, 2: Old agent name, 3: New agent name. */
+                    __('%1$s default agent changed from %2$s to %3$s.', 'guru-support-desk'),
+                    $this->customer_display_name($customer),
+                    $old_agent_id ? $this->audit_user_name($old_agent_id) : __('Main Agent', 'guru-support-desk'),
+                    $this->audit_user_name($agent_id)
+                ),
+                array(
+                    'customer_user_id' => $user_id,
+                    'customer_name' => $this->customer_display_name($customer),
+                    'customer_email' => $this->customer_user_email($customer),
+                    'old_value' => (string) $old_agent_id,
+                    'new_value' => (string) $agent_id,
+                )
+            );
+        }
         wp_send_json_success(array('message' => __('Default Support Agent updated.', 'guru-support-desk')));
     }
 
