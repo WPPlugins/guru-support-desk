@@ -250,7 +250,7 @@
             .prop('checked', total > 0 && selected === total)
             .prop('indeterminate', selected > 0 && selected < total);
 
-        $content.find('.gs-bulk-trash-selected, .gs-bulk-delete-selected').each(function () {
+        $content.find('.gs-bulk-close-selected, .gs-bulk-trash-selected, .gs-bulk-delete-selected').each(function () {
             const $button = $(this);
             const base = $button.data('label') || $button.text().replace(/\s+\(\d+\)$/, '');
             $button
@@ -2365,6 +2365,43 @@ $(document).on('click', '.gs-filter', function () {
     });
 
     $(document).on('change', '.gs-ticket-select', updateBulkSelection);
+
+    $(document).on('click', '.gs-bulk-close-selected', function () {
+        const $button = $(this);
+        const tickets = selectedTicketIds();
+        const filter = String($content.find('.gs-ticket-table').data('filter') || 'working');
+        if (!tickets.length) {
+            updateBulkSelection();
+            return;
+        }
+
+        confirmAction(
+            countMessage(cfg.confirmBulkCloseOne, cfg.confirmBulkCloseMany, tickets.length),
+            cfg.confirmBulkCloseLabel || 'Close',
+            false,
+            function () {
+                setBusy($button, true);
+                ajax('guru_support_bulk_close', {tickets: tickets}).done(function (res) {
+                    if (!res.success) {
+                        notice((res.data && res.data.message) || 'Selected tickets could not be closed.', false);
+                        if (res.data && typeof res.data.newCount !== 'undefined') {
+                            updateMenuBadge(res.data.newCount);
+                        }
+                        reloadBulkTickets(filter, false);
+                        return;
+                    }
+                    notice(res.data.message, true);
+                    updateMenuBadge(res.data.newCount);
+                    reloadBulkTickets(filter, false);
+                }).fail(function () {
+                    notice('Selected tickets could not be closed.', false);
+                }).always(function () {
+                    setBusy($button, false);
+                    updateBulkSelection();
+                });
+            }
+        );
+    });
 
     $(document).on('click', '.gs-bulk-trash-selected', function () {
         const $button = $(this);

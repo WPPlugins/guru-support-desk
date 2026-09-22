@@ -4,7 +4,7 @@ Tags: support, helpdesk, ticket system, customer support, woocommerce
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.0
+Stable tag: 2.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -249,6 +249,8 @@ Yes. Guru Support Desk retains supported legacy tables/options, shortcodes, cred
 
 == Upgrade Notice ==
 
+= 2.1 =
+Polishes the front-end Support Agent ticket desk with the larger right-side heading avatar, improved accessibility, consistent search/filter/action sizing, and cleaner responsive wrapping.
 = 2.0 =
 * Added inline single-ticket subject renaming with AJAX save/cancel and Activity logging.
 Major feature release adding ticket merging, merged-ticket lifecycle handling, backend Activity auditing, unsaved composer protection, customer ticket counts, and substantial Agent Desk workflow improvements.
@@ -262,6 +264,16 @@ Discover more WordPress plugins from [Guru Plugins](https://plugins.guru-is.com)
 
 == Changelog ==
 
+= 2.1 =
+* Moved the front-end Support Agent heading avatar to the right of the agent name.
+* Increased the heading-only agent avatar to 48px without changing avatar sizing elsewhere in the support desk.
+* Made the heading avatar decorative for assistive technology because the agent name is already visible in the heading.
+* Tightened the front-end Agent ticket search spacing and normalized the search control height.
+* Aligned the Working queue Status, Priority, date, Filter, and Clear Filters controls to a consistent 30px height.
+* Normalized the front-end Agent header action button heights for a cleaner toolbar.
+* Improved tablet and narrow-screen wrapping for the ticket header, queue filters, refresh status, and search controls.
+* Retained file-modification timestamp asset versioning so updated CSS and JavaScript continue to cache-bust automatically.
+* Added a bulk Close action immediately left of Move to Trash so agents can close multiple selected Working tickets at once, with the normal customer closure notification sent for each ticket.
 = 2.0 =
 * Added manual same-customer ticket merging with searchable candidate selection.
 * Added two-way merge direction so agents can choose which of the two tickets remains as the main ticket.

@@ -36,6 +36,7 @@ final class Guru_Support_Desk_Admin {
             'guru_support_delete' => 'ajax_delete',
             'guru_support_merge_candidates' => 'ajax_merge_candidates',
             'guru_support_merge' => 'ajax_merge',
+            'guru_support_bulk_close' => 'ajax_bulk_close',
             'guru_support_bulk_trash' => 'ajax_bulk_trash',
             'guru_support_bulk_delete' => 'ajax_bulk_delete',
             'guru_support_empty_trash' => 'ajax_empty_trash',
@@ -172,6 +173,10 @@ final class Guru_Support_Desk_Admin {
             'mergeCancelLabel' => __('Cancel', 'guru-support-desk'),
             'mergeDirectionRequired' => __('Choose which ticket should remain as the main ticket.', 'guru-support-desk'),
             /* translators: %d: Number of selected tickets. */
+            'confirmBulkCloseOne' => __('Close %d selected ticket? The customer will be emailed that the ticket was closed.', 'guru-support-desk'),
+            /* translators: %d: Number of selected tickets. */
+            'confirmBulkCloseMany' => __('Close %d selected tickets? Each customer will be emailed that their ticket was closed.', 'guru-support-desk'),
+            /* translators: %d: Number of selected tickets. */
             'confirmBulkTrashOne' => __('Move %d selected ticket to Trash?', 'guru-support-desk'),
             /* translators: %d: Number of selected tickets. */
             'confirmBulkTrashMany' => __('Move %d selected tickets to Trash?', 'guru-support-desk'),
@@ -182,6 +187,7 @@ final class Guru_Support_Desk_Admin {
             'confirmEmptyTrashOne' => __('Permanently delete the 1 ticket in Trash? Its messages and attachments will also be permanently deleted. This cannot be undone.', 'guru-support-desk'),
             /* translators: %d: Number of tickets currently in Trash. */
             'confirmEmptyTrashMany' => __('Permanently delete all %d tickets in Trash? Their messages and attachments will also be permanently deleted. This cannot be undone.', 'guru-support-desk'),
+            'confirmBulkCloseLabel' => __('Close', 'guru-support-desk'),
             'confirmBulkTrashLabel' => __('Move to Trash', 'guru-support-desk'),
             'confirmBulkDeleteLabel' => __('Delete Selected', 'guru-support-desk'),
             'confirmEmptyTrashLabel' => __('Empty Trash', 'guru-support-desk'),
@@ -575,9 +581,8 @@ final class Guru_Support_Desk_Admin {
             $agent = wp_get_current_user();
             $agent_name = $agent->display_name ?: $agent->user_login;
             /* translators: %s: Support agent display name. */
-            /* translators: %s: Support agent display name. */
             $heading = sprintf(__('Tickets - %s', 'guru-support-desk'), $agent_name);
-            echo wp_kses_post('<div class="gs-section-head"><div><h2 class="gs-agent-heading">' . $this->agent_avatar_html($agent->ID, $agent_name) . '<span>' . esc_html($heading) . '</span></h2></div>');
+            echo wp_kses_post('<div class="gs-section-head"><div><h2 class="gs-agent-heading"><span>' . esc_html($heading) . '</span>' . $this->agent_avatar_html($agent->ID, $agent_name, 'gs-agent-heading-avatar', true) . '</h2></div>');
         } else {
             echo '<div class="gs-section-head"><div><h2>' . esc_html__('Tickets', 'guru-support-desk') . '</h2><p>' . esc_html__('The ticket queue is the support inbox.', 'guru-support-desk') . '</p></div>';
         }
@@ -678,6 +683,7 @@ final class Guru_Support_Desk_Admin {
 
             echo '<div class="gs-bulk-actions gs-working-toolbar">';
             echo '<div class="gs-working-toolbar-left">';
+            echo '<button type="button" class="button gs-bulk-close-selected" data-label="' . esc_attr__('Close', 'guru-support-desk') . '" disabled>' . esc_html__('Close', 'guru-support-desk') . '</button>';
             echo '<button type="button" class="button gs-bulk-trash-selected" data-label="' . esc_attr__('Move to Trash', 'guru-support-desk') . '" disabled>' . esc_html__('Move to Trash', 'guru-support-desk') . '</button>';
             echo '<span class="gs-bulk-selected-count" aria-live="polite"></span>';
             echo '</div>';
@@ -2574,14 +2580,14 @@ final class Guru_Support_Desk_Admin {
         return $user_id ? get_avatar_url($user_id, array('size' => absint($size))) : '';
     }
 
-    private function agent_avatar_html($user_id, $name = '', $class = '') {
+    private function agent_avatar_html($user_id, $name = '', $class = '', $decorative = false) {
         $url = $this->agent_avatar_url($user_id);
         if (!$url) {
             return '';
         }
 
         $classes = trim('gs-agent-avatar ' . $class);
-        return '<img class="' . esc_attr($classes) . '" src="' . esc_url($url) . '" alt="' . esc_attr($name) . '" width="24" height="24" loading="lazy" decoding="async">';
+        return '<img class="' . esc_attr($classes) . '" src="' . esc_url($url) . '" alt="' . ($decorative ? '' : esc_attr($name)) . '" width="24" height="24" loading="lazy" decoding="async">';
     }
 
     private function agent_name_html($user, $strong = false) {
@@ -3410,6 +3416,73 @@ final class Guru_Support_Desk_Admin {
         check_ajax_referer('guru_support_admin', 'nonce');
         $posted = isset($_POST['tickets']) ? array_map('absint', (array) $_POST['tickets']) : array();
         return array_values(array_unique(array_filter($posted)));
+    }
+
+    public function ajax_bulk_close() {
+        check_ajax_referer('guru_support_admin', 'nonce');
+        $this->ajax_access();
+        $this->apply_ajax_agent_context(!empty($_POST['frontend_agent']));
+        $ticket_ids = $this->posted_ticket_ids();
+
+        if (!$ticket_ids) {
+            wp_send_json_error(array('message' => __('Select at least one ticket.', 'guru-support-desk')));
+        }
+
+        foreach ($ticket_ids as $ticket_id) {
+            $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+            $this->require_ticket_access($ticket);
+
+            if ($ticket->trashed_at) {
+                wp_send_json_error(array('message' => __('Tickets in Trash cannot be closed.', 'guru-support-desk')));
+            }
+
+            if ('closed' === $ticket->status) {
+                wp_send_json_error(array('message' => __('One or more selected tickets are already closed.', 'guru-support-desk')));
+            }
+        }
+
+        $closed = 0;
+        foreach ($ticket_ids as $ticket_id) {
+            $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+            $old_status = (string) $ticket->status;
+            $result = Guru_Support_Desk_Mail::close_ticket_with_notification($ticket_id);
+
+            if (is_wp_error($result)) {
+                wp_send_json_error(array(
+                    'message' => sprintf(
+                        /* translators: 1: Number of tickets closed before the error, 2: Error message. */
+                        __('%1$d ticket(s) closed before an error occurred: %2$s', 'guru-support-desk'),
+                        $closed,
+                        $result->get_error_message()
+                    ),
+                    'newCount' => $this->response_new_count(),
+                ));
+            }
+
+            $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+            $this->audit_ticket_event(
+                'status_changed',
+                $ticket,
+                sprintf(
+                    /* translators: 1: Old status, 2: New status. */
+                    __('Status changed from %1$s to %2$s by bulk action.', 'guru-support-desk'),
+                    Guru_Support_Desk_Core::status_label($old_status),
+                    Guru_Support_Desk_Core::status_label($ticket->status)
+                ),
+                $old_status,
+                (string) $ticket->status
+            );
+            $closed++;
+        }
+
+        wp_send_json_success(array(
+            'message' => sprintf(
+                /* translators: %d: Number of tickets closed. */
+                _n('%d ticket closed and customer notified.', '%d tickets closed and customers notified.', $closed, 'guru-support-desk'),
+                $closed
+            ),
+            'newCount' => $this->response_new_count(),
+        ));
     }
 
     public function ajax_bulk_trash() {
