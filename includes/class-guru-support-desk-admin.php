@@ -29,6 +29,7 @@ final class Guru_Support_Desk_Admin {
             'guru_support_priority' => 'ajax_priority',
             'guru_support_subject' => 'ajax_subject',
             'guru_support_status' => 'ajax_status',
+            'guru_support_reopen' => 'ajax_reopen',
             'guru_support_close_no_response' => 'ajax_close_no_response',
             'guru_support_assign' => 'ajax_assign',
             'guru_support_trash' => 'ajax_trash',
@@ -37,6 +38,7 @@ final class Guru_Support_Desk_Admin {
             'guru_support_merge_candidates' => 'ajax_merge_candidates',
             'guru_support_merge' => 'ajax_merge',
             'guru_support_bulk_close' => 'ajax_bulk_close',
+            'guru_support_bulk_reopen' => 'ajax_bulk_reopen',
             'guru_support_bulk_trash' => 'ajax_bulk_trash',
             'guru_support_bulk_delete' => 'ajax_bulk_delete',
             'guru_support_empty_trash' => 'ajax_empty_trash',
@@ -720,6 +722,7 @@ final class Guru_Support_Desk_Admin {
             echo '</div>';
         } elseif ('closed' === $filter) {
             echo '<div class="gs-bulk-actions">';
+            echo '<button type="button" class="button gs-bulk-reopen-selected" data-label="' . esc_attr__('Reopen Selected', 'guru-support-desk') . '" disabled>' . esc_html__('Reopen Selected', 'guru-support-desk') . '</button>';
             echo '<button type="button" class="button gs-bulk-trash-selected" data-label="' . esc_attr__('Move Selected to Trash', 'guru-support-desk') . '" disabled>' . esc_html__('Move Selected to Trash', 'guru-support-desk') . '</button>';
             echo '<span class="gs-bulk-selected-count" aria-live="polite"></span>';
             echo '</div>';
@@ -1016,6 +1019,9 @@ final class Guru_Support_Desk_Admin {
         echo '</select></div>';
         echo '<div class="gs-reply-actions gs-composer-actions">';
         echo '<button type="button" class="button gs-priority-save" data-ticket="' . (int) $ticket->id . '" hidden>' . esc_html__('Save', 'guru-support-desk') . '</button>';
+        if ('closed' === $ticket->status) {
+            echo '<button type="button" class="button gs-reopen-ticket" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Reopen', 'guru-support-desk') . '</button>';
+        }
         echo '<button type="button" class="button button-primary gs-composer-submit" data-ticket="' . (int) $ticket->id . '" data-reply-label="' . esc_attr__('Send Reply', 'guru-support-desk') . '" data-note-label="' . esc_attr__('Save', 'guru-support-desk') . '">' . esc_html__('Send Reply', 'guru-support-desk') . '</button>';
         echo '<span class="gs-composer-status-text">' . esc_html__('and set status as', 'guru-support-desk') . '</span>';
         echo '<label class="screen-reader-text" for="gs-composer-status">' . esc_html__('Ticket status after action', 'guru-support-desk') . '</label>';
@@ -3112,6 +3118,68 @@ final class Guru_Support_Desk_Admin {
         ));
     }
 
+    private function reopen_ticket($ticket_id) {
+        $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+        $this->require_ticket_access($ticket);
+
+        if (!$ticket || $ticket->trashed_at) {
+            return new WP_Error('ticket', __('Ticket not found.', 'guru-support-desk'));
+        }
+
+        if ('closed' !== $ticket->status) {
+            return new WP_Error('status', __('Only closed tickets can be reopened.', 'guru-support-desk'));
+        }
+
+        $old_status = (string) $ticket->status;
+        $updated = Guru_Support_Desk_Core::update_ticket_status($ticket_id, 'open');
+        if (is_wp_error($updated)) {
+            return $updated;
+        }
+
+        $this->audit_ticket_event(
+            'status_changed',
+            $updated,
+            sprintf(
+                /* translators: 1: Old status, 2: New status. */
+                __('Status changed from %1$s to %2$s.', 'guru-support-desk'),
+                Guru_Support_Desk_Core::status_label($old_status),
+                Guru_Support_Desk_Core::status_label($updated->status)
+            ),
+            $old_status,
+            (string) $updated->status
+        );
+
+        return $updated;
+    }
+
+    public function ajax_reopen() {
+        check_ajax_referer('guru_support_admin', 'nonce');
+        $this->ajax_access();
+        $this->apply_ajax_agent_context(!empty($_POST['frontend_agent']));
+
+        $ticket_id = absint($_POST['ticket'] ?? 0);
+        $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+        $this->require_ticket_access($ticket);
+
+        if (!$ticket || $ticket->trashed_at) {
+            wp_send_json_error(array('message' => __('Ticket not found.', 'guru-support-desk')));
+        }
+
+        $this->apply_posted_priority($ticket_id);
+        $updated = $this->reopen_ticket($ticket_id);
+        if (is_wp_error($updated)) {
+            wp_send_json_error(array('message' => $updated->get_error_message()));
+        }
+
+        wp_send_json_success(array(
+            'message' => __('Ticket reopened.', 'guru-support-desk'),
+            'newCount' => $this->response_new_count(),
+            'status' => Guru_Support_Desk_Core::status_label($updated->status),
+            'statusKey' => $updated->status,
+            'stateHtml' => $this->ticket_state_html($updated),
+        ));
+    }
+
     public function ajax_close_no_response() {
         check_ajax_referer('guru_support_admin', 'nonce');
         $this->ajax_access();
@@ -3480,6 +3548,55 @@ final class Guru_Support_Desk_Admin {
                 /* translators: %d: Number of tickets closed. */
                 _n('%d ticket closed and customer notified.', '%d tickets closed and customers notified.', $closed, 'guru-support-desk'),
                 $closed
+            ),
+            'newCount' => $this->response_new_count(),
+        ));
+    }
+
+    public function ajax_bulk_reopen() {
+        check_ajax_referer('guru_support_admin', 'nonce');
+        $this->ajax_access();
+        $this->apply_ajax_agent_context(!empty($_POST['frontend_agent']));
+
+        $ticket_ids = $this->posted_ticket_ids();
+        if (!$ticket_ids) {
+            wp_send_json_error(array('message' => __('Select at least one ticket.', 'guru-support-desk')));
+        }
+
+        foreach ($ticket_ids as $ticket_id) {
+            $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+            $this->require_ticket_access($ticket);
+
+            if (!$ticket || $ticket->trashed_at) {
+                wp_send_json_error(array('message' => __('Ticket not found.', 'guru-support-desk')));
+            }
+
+            if ('closed' !== $ticket->status) {
+                wp_send_json_error(array('message' => __('Only closed tickets can be reopened.', 'guru-support-desk')));
+            }
+        }
+
+        $reopened = 0;
+        foreach ($ticket_ids as $ticket_id) {
+            $updated = $this->reopen_ticket($ticket_id);
+            if (is_wp_error($updated)) {
+                wp_send_json_error(array(
+                    'message' => sprintf(
+                        /* translators: 1: Number of tickets reopened before the error, 2: Error message. */
+                        __('%1$d ticket(s) reopened before an error occurred: %2$s', 'guru-support-desk'),
+                        $reopened,
+                        $updated->get_error_message()
+                    ),
+                ));
+            }
+            $reopened++;
+        }
+
+        wp_send_json_success(array(
+            'message' => sprintf(
+                /* translators: %d: Number of tickets reopened. */
+                _n('%d ticket reopened.', '%d tickets reopened.', $reopened, 'guru-support-desk'),
+                $reopened
             ),
             'newCount' => $this->response_new_count(),
         ));
@@ -4220,6 +4337,10 @@ final class Guru_Support_Desk_Admin {
     }
 
     public function ajax_email_settings() {
+        if (!headers_sent()) {
+            header('X-Guru-Support-Desk: email-settings');
+        }
+
         check_ajax_referer('guru_support_admin', 'nonce');
         $this->ajax_access(true);
 
@@ -4320,6 +4441,10 @@ final class Guru_Support_Desk_Admin {
     }
 
     public function ajax_general_settings() {
+        if (!headers_sent()) {
+            header('X-Guru-Support-Desk: general-settings');
+        }
+
         check_ajax_referer('guru_support_admin', 'nonce');
         $this->ajax_access(true);
 

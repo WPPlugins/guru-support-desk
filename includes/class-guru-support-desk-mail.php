@@ -1476,6 +1476,9 @@ final class Guru_Support_Desk_Mail {
             }
         }
 
+        if ($html) {
+            $html = self::clean_email_html_source($html);
+        }
         if (!$html && $text) {
             $html = wpautop(esc_html($text));
         }
@@ -1636,9 +1639,21 @@ final class Guru_Support_Desk_Mail {
         );
     }
 
-    public static function sanitize_email_html($html) {
+    private static function clean_email_html_source($html) {
         $html = (string) $html;
-        $html = preg_replace('#<(script|iframe|object|embed|form)[^>]*>.*?</\1>#is', '', $html);
+        if (!$html) {
+            return $html;
+        }
+
+        $html = preg_replace('#<head\b[^>]*>.*?</head>#is', '', $html);
+        $html = preg_replace('#<(style|script|xml|iframe|object|embed|form)\b[^>]*>.*?</\1\s*>#is', '', $html);
+        $html = preg_replace('#<(meta|link|base)\b[^>]*\/?\s*>#is', '', $html);
+
+        return $html;
+    }
+
+    public static function sanitize_email_html($html) {
+        $html = self::clean_email_html_source($html);
         $protocols = array_values(array_unique(array_merge(wp_allowed_protocols(), array('cid'))));
         return wp_kses($html, wp_kses_allowed_html('post'), $protocols);
     }

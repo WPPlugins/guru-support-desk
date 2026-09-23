@@ -20,6 +20,26 @@
         $el.prop('disabled', busy).toggleClass('is-busy', busy);
     }
 
+    function inlineStatus($button, state, message) {
+        let $status = $button.next('.gs-inline-status');
+
+        if (!$status.length) {
+            $status = $('<span class="gs-inline-status" role="status" aria-live="polite"></span>');
+            $button.after($status);
+        }
+
+        $status.removeClass('is-busy is-success is-error').empty();
+
+        if (state === 'busy') {
+            $status.addClass('is-busy').append('<span class="spinner is-active" aria-hidden="true"></span>');
+            return;
+        }
+
+        if (message) {
+            $status.addClass(state === 'success' ? 'is-success' : 'is-error').text(message);
+        }
+    }
+
     let confirmCallback = null;
     let confirmOpener = null;
 
@@ -250,7 +270,7 @@
             .prop('checked', total > 0 && selected === total)
             .prop('indeterminate', selected > 0 && selected < total);
 
-        $content.find('.gs-bulk-close-selected, .gs-bulk-trash-selected, .gs-bulk-delete-selected').each(function () {
+        $content.find('.gs-bulk-close-selected, .gs-bulk-reopen-selected, .gs-bulk-trash-selected, .gs-bulk-delete-selected').each(function () {
             const $button = $(this);
             const base = $button.data('label') || $button.text().replace(/\s+\(\d+\)$/, '');
             $button
@@ -2146,6 +2166,31 @@ $(document).on('click', '.gs-filter', function () {
         submitComposer($(this), true);
     });
 
+    $(document).on('click', '.gs-reopen-ticket', function () {
+        const $button = $(this);
+        const ticket = $button.data('ticket');
+
+        setBusy($button, true);
+        ajax('guru_support_reopen', {
+            ticket: ticket,
+            priority: ticketPriority()
+        }).done(function (res) {
+            if (!res.success) {
+                notice((res.data && res.data.message) || 'Ticket could not be reopened.', false);
+                return;
+            }
+
+            notice(res.data.message, true);
+            updateMenuBadge(res.data.newCount);
+            markPrioritySaved(ticketPriority());
+            loadTab('tickets', {ticket: ticket}, true, true);
+        }).fail(function () {
+            notice('Ticket could not be reopened.', false);
+        }).always(function () {
+            setBusy($button, false);
+        });
+    });
+
     $(document).on('click', '.gs-close-ticket', function () {
         const $button = $(this);
 
@@ -2401,6 +2446,34 @@ $(document).on('click', '.gs-filter', function () {
                 });
             }
         );
+    });
+
+    $(document).on('click', '.gs-bulk-reopen-selected', function () {
+        const $button = $(this);
+        const tickets = selectedTicketIds();
+        const filter = String($content.find('.gs-ticket-table').data('filter') || 'closed');
+
+        if (!tickets.length) {
+            updateBulkSelection();
+            return;
+        }
+
+        setBusy($button, true);
+        ajax('guru_support_bulk_reopen', {tickets: tickets}).done(function (res) {
+            if (!res.success) {
+                notice((res.data && res.data.message) || 'Selected tickets could not be reopened.', false);
+                return;
+            }
+
+            notice(res.data.message, true);
+            updateMenuBadge(res.data.newCount);
+            reloadBulkTickets(filter, false);
+        }).fail(function () {
+            notice('Selected tickets could not be reopened.', false);
+        }).always(function () {
+            setBusy($button, false);
+            updateBulkSelection();
+        });
     });
 
     $(document).on('click', '.gs-bulk-trash-selected', function () {
@@ -3301,15 +3374,35 @@ $(document).on('click', '.gs-filter', function () {
         });
     });
 
+    function formValues($form) {
+        const data = {};
+
+        $form.serializeArray().forEach(function (field) {
+            data[field.name] = field.value;
+        });
+
+        return data;
+    }
+
     $(document).on('submit', '#gs-email-form', function (e) {
         e.preventDefault();
-        const fd = new FormData(this);
-        fd.set('email_header', editorValue('gs-email-header'));
-        fd.set('email_footer', editorValue('gs-email-footer'));
-        const $button = $(this).find('button[type="submit"]');
+        const $form = $(this);
+        const data = formValues($form);
+        data.email_header = editorValue('gs-email-header');
+        data.email_footer = editorValue('gs-email-footer');
+        const $button = $form.find('button[type="submit"]');
+
         setBusy($button, true);
-        ajax('guru_support_email_settings', fd, true).done(function (res) {
-            notice((res.data && res.data.message) || 'Could not save email settings.', !!res.success);
+        inlineStatus($button, 'busy');
+
+        ajax('guru_support_email_settings', data).done(function (res) {
+            if (res.success) {
+                inlineStatus($button, 'success', 'Saved');
+            } else {
+                inlineStatus($button, 'error', (res.data && res.data.message) || 'Could not save email settings.');
+            }
+        }).fail(function (xhr) {
+            inlineStatus($button, 'error', requestErrorMessage(xhr, 'Could not save email settings.'));
         }).always(function () {
             setBusy($button, false);
         });
@@ -3317,14 +3410,21 @@ $(document).on('click', '.gs-filter', function () {
 
     $(document).on('submit', '#gs-settings-form', function (e) {
         e.preventDefault();
-        const fd = new FormData(this);
-        const $button = $(this).find('button[type="submit"]');
+        const $form = $(this);
+        const $button = $form.find('button[type="submit"]');
+
         setBusy($button, true);
-        ajax('guru_support_general_settings', fd, true).done(function (res) {
-            notice((res.data && res.data.message) || 'Could not save settings.', !!res.success);
+        inlineStatus($button, 'busy');
+
+        ajax('guru_support_general_settings', formValues($form)).done(function (res) {
             if (res.success) {
+                inlineStatus($button, 'success', 'Saved');
                 refreshMailStatus(false);
+            } else {
+                inlineStatus($button, 'error', (res.data && res.data.message) || 'Could not save settings.');
             }
+        }).fail(function (xhr) {
+            inlineStatus($button, 'error', requestErrorMessage(xhr, 'Could not save settings.'));
         }).always(function () {
             setBusy($button, false);
         });
@@ -3350,8 +3450,9 @@ $(document).on('click', '.gs-filter', function () {
     $(document).on('click', '.gs-check-mail', function () {
         const $button = $(this);
         setBusy($button, true);
+        inlineStatus($button, 'busy');
         ajax('guru_support_check_mail', {}).done(function (res) {
-            notice((res.data && res.data.message) || 'Mail check failed.', !!res.success);
+            inlineStatus($button, res.success ? 'success' : 'error', (res.data && res.data.message) || (res.success ? 'Mail check complete.' : 'Mail check failed.'));
             if (res.success) {
                 updateMenuBadge(res.data.newCount);
                 if (ticketListCanRefresh()) {
@@ -3359,6 +3460,8 @@ $(document).on('click', '.gs-filter', function () {
                 }
                 refreshMailStatus(false);
             }
+        }).fail(function (xhr) {
+            inlineStatus($button, 'error', requestErrorMessage(xhr, 'Mail check failed.'));
         }).always(function () {
             setBusy($button, false);
         });
@@ -3367,8 +3470,11 @@ $(document).on('click', '.gs-filter', function () {
     $(document).on('click', '.gs-test-imap', function () {
         const $button = $(this);
         setBusy($button, true);
+        inlineStatus($button, 'busy');
         ajax('guru_support_test_imap', {}).done(function (res) {
-            notice((res.data && res.data.message) || 'IMAP test failed.', !!res.success);
+            inlineStatus($button, res.success ? 'success' : 'error', (res.data && res.data.message) || (res.success ? 'IMAP connection successful.' : 'IMAP test failed.'));
+        }).fail(function (xhr) {
+            inlineStatus($button, 'error', requestErrorMessage(xhr, 'IMAP test failed.'));
         }).always(function () {
             setBusy($button, false);
         });
@@ -3377,8 +3483,11 @@ $(document).on('click', '.gs-filter', function () {
     $(document).on('click', '.gs-test-smtp', function () {
         const $button = $(this);
         setBusy($button, true);
+        inlineStatus($button, 'busy');
         ajax('guru_support_test_smtp', {}).done(function (res) {
-            notice((res.data && res.data.message) || 'SMTP test failed.', !!res.success);
+            inlineStatus($button, res.success ? 'success' : 'error', (res.data && res.data.message) || (res.success ? 'SMTP connection successful.' : 'SMTP test failed.'));
+        }).fail(function (xhr) {
+            inlineStatus($button, 'error', requestErrorMessage(xhr, 'SMTP test failed.'));
         }).always(function () {
             setBusy($button, false);
         });
@@ -3387,8 +3496,11 @@ $(document).on('click', '.gs-filter', function () {
     $(document).on('click', '.gs-send-test', function () {
         const $button = $(this);
         setBusy($button, true);
+        inlineStatus($button, 'busy');
         ajax('guru_support_send_test', {email: $('#gs-test-email').val()}).done(function (res) {
-            notice((res.data && res.data.message) || 'Test email failed.', !!res.success);
+            inlineStatus($button, res.success ? 'success' : 'error', (res.data && res.data.message) || (res.success ? 'Test email sent.' : 'Test email failed.'));
+        }).fail(function (xhr) {
+            inlineStatus($button, 'error', requestErrorMessage(xhr, 'Test email failed.'));
         }).always(function () {
             setBusy($button, false);
         });
@@ -3419,31 +3531,38 @@ $(document).on('click', '.gs-filter', function () {
     }
 
     function initColorPickers() {
-        if (!$.fn.wpColorPicker) {
-            return;
-        }
-
         $content.find('.gs-hex-color').each(function () {
-            const $input = $(this);
+            const input = this;
+            const $input = $(input);
+
             if ($input.data('gsColorReady')) {
                 return;
             }
 
-            $input.data('gsColorReady', true).wpColorPicker({
-                defaultColor: $input.data('default-color') || false,
-                clear: false,
-                palettes: false,
+            ['mousedown', 'click', 'focus'].forEach(function (eventName) {
+                input.addEventListener(eventName, function (event) {
+                    event.stopImmediatePropagation();
+                }, true);
+            });
+
+            $input.wpColorPicker({
                 change: function (event, ui) {
-                    const hex = normalizeHex(ui.color.toString());
-                    if (hex) {
-                        $input.val(hex);
-                    }
-                    window.setTimeout(function () {
-                        updateButtonPreview();
-                        updateAlertPreview();
-                    }, 0);
+                    $input.val(ui.color.toString()).trigger('input').trigger('change');
+                },
+                clear: function () {
+                    $input.val('').trigger('input').trigger('change');
+                },
+                open: function () {
+                    $content.find('.gs-hex-color').not($input).each(function () {
+                        const $other = $(this);
+                        if ($other.data('gsColorReady')) {
+                            $other.wpColorPicker('close');
+                        }
+                    });
                 }
             });
+
+            $input.data('gsColorReady', true);
         });
     }
 

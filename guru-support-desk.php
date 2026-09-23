@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Guru Support Desk
  * Description: Manage all customer support from one WordPress support inbox with email and web tickets, agents, private attachments, history, plus WooCommerce.
- * Version: 2.1
+ * Version: 2.2
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Guru Plugins
@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('GURU_SUPPORT_DESK_VERSION', '2.1');
+define('GURU_SUPPORT_DESK_VERSION', '2.2');
 define('GURU_SUPPORT_DESK_FILE', __FILE__);
 define('GURU_SUPPORT_DESK_DIR', plugin_dir_path(__FILE__));
 define('GURU_SUPPORT_DESK_URL', plugin_dir_url(__FILE__));

@@ -252,7 +252,7 @@ final class Guru_Support_Desk_Frontend {
             return '';
         }
 
-        $html = Guru_Support_Desk_Core::conversation_message_html($message, false);
+        $html = Guru_Support_Desk_Core::conversation_message_html($message, true);
         $attachments = Guru_Support_Desk_DB::get_attachments($message->id);
 
         ob_start();

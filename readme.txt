@@ -4,7 +4,7 @@ Tags: support, helpdesk, ticket system, customer support, woocommerce
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.1
+Stable tag: 2.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -263,6 +263,20 @@ Initial public release of Guru Support Desk.
 Discover more WordPress plugins from [Guru Plugins](https://plugins.guru-is.com).
 
 == Changelog ==
+
+= 2.2 =
+* Added a Reopen button as the first action in the single-ticket composer for closed tickets.
+* Added Reopen Selected to the Closed Tickets bulk actions, immediately before Move Selected to Trash, with AJAX reopening to Open status.
+* Reopen actions preserve ticket data and record the Closed to Open status change in ticket activity.
+* Improved inbound HTML email cleanup so Outlook and Microsoft Office VML/CSS metadata does not appear as visible ticket text.
+* Cleaned HTML before plain-text fallback extraction so style and document metadata cannot leak into stored email text.
+* Changed customer conversation rendering to collapse detected quoted email history instead of removing it, reducing the risk of legitimate client reply text being hidden by aggressive quote detection.
+* Settings Save requests now use standard AJAX form encoding for reliable repeated saves and clearer 403 diagnostics.
+* Color pickers now open only from the color square; HEX fields remain fully editable text inputs and never open or close a picker.
+* Added inline AJAX save feedback beside the General Settings and Email Settings Save buttons, with a spinner while saving and Saved confirmation on success.
+* Moved IMAP and SMTP connection-test results beside their respective buttons instead of using the dashboard-wide notice.
+* Moved Send Test Email and Check Mail Now AJAX feedback beside the action that triggered it for more consistent, visible status reporting.
+* Added inline success and error status styling with accessible live-region feedback for AJAX actions.
 
 = 2.1 =
 * Moved the front-end Support Agent heading avatar to the right of the agent name.
