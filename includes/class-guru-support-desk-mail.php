@@ -1779,7 +1779,8 @@ final class Guru_Support_Desk_Mail {
             $ticket,
             $claimed_body,
             __('View Support Ticket', 'guru-support-desk'),
-            $close_after_send
+            $close_after_send,
+            $agent->display_name
         );
 
         $sent = self::send_html(
@@ -1874,7 +1875,8 @@ final class Guru_Support_Desk_Mail {
             $ticket,
             $message->body_html,
             __('View Support Ticket', 'guru-support-desk'),
-            $close_after_send
+            $close_after_send,
+            'agent' === $message->author_type ? $message->sender_name : ''
         );
         $sent = self::send_html($ticket->customer_email, $subject, $body, array(
             'message_id' => $message->message_id,
@@ -2244,7 +2246,7 @@ final class Guru_Support_Desk_Mail {
         return '<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;mso-table-lspace:0;mso-table-rspace:0;">' . $rows . '</table>';
     }
 
-    public static function customer_email_wrapper($ticket, $body_html, $button_text, $closed_notice = false) {
+    public static function customer_email_wrapper($ticket, $body_html, $button_text, $closed_notice = false, $agent_name = '') {
         $header = self::email_safe_editor_html(self::opt('email_header'));
         $footer = self::email_safe_editor_html(self::opt('email_footer'));
         $body_html = self::email_safe_editor_html($body_html);
@@ -2279,6 +2281,11 @@ final class Guru_Support_Desk_Mail {
             $html .= '<div class="guru-support-email-header">' . $header . '</div>' . $header_separator;
         }
         $html .= '<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" bgcolor="' . esc_attr($body_bg) . '" style="width:100%;border-collapse:collapse;mso-table-lspace:0;mso-table-rspace:0;background-color:' . esc_attr($body_bg) . ';"><tr><td bgcolor="' . esc_attr($body_bg) . '" style="background-color:' . esc_attr($body_bg) . ';padding-left:' . $body_side_padding . 'px;padding-right:' . $body_side_padding . 'px;">';
+        if (trim((string) $agent_name) !== '') {
+            $html .= '<p style="margin:0 0 12px;font-size:12px;line-height:1.5;color:#666;">'
+                . esc_html__('Support Agent:', 'guru-support-desk') . ' '
+                . esc_html($agent_name) . '</p>';
+        }
         $html .= '<div class="guru-support-email-body">' . $body_html . '</div>';
         $html .= '<p><a href="' . esc_url($url) . '" style="' . esc_attr($style) . '">' . esc_html($button_text) . '</a></p>';
         $html .= '<p style="font-size:12px;color:#666;">' . esc_html($ticket->ticket_number) . '</p>';

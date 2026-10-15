@@ -1,3 +1,6 @@
+2.3
+- Added a support agent identification label above outgoing agent email replies without modifying reply content.
+
 2.2
 - Added a Reopen button as the first action in the single-ticket composer for closed tickets.
 - Added Reopen Selected to the Closed Tickets bulk actions, immediately before Move Selected to Trash, with AJAX reopening to Open status.
