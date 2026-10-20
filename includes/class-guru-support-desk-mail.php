@@ -193,18 +193,32 @@ final class Guru_Support_Desk_Mail {
         if (!get_option('guru_support_mail_enabled', 0)) {
             return;
         }
+        self::run_mail_check('cron');
+    }
+
+    /**
+     * Shared worker for scheduled and administrator-initiated mailbox polling.
+     * Both entry points use identical locking, maintenance, import and retry steps.
+     *
+     * @param string $source cron or manual; used for diagnostics only.
+     * @return int|WP_Error Number of imported messages, or the actual failure.
+     */
+    public static function run_mail_check($source = 'cron') {
+        $source = ('manual' === $source) ? 'manual' : 'cron';
         if (get_transient('guru_support_mail_lock')) {
-            Guru_Support_Desk_Log::warning('mail_poll_skipped_locked', __('Mail polling was skipped because another mail worker is already running.', 'guru-support-desk'));
-            return;
+            $message = __('A mail check is already running.', 'guru-support-desk');
+            Guru_Support_Desk_Log::warning('mail_poll_skipped_locked', $message, array('source' => $source));
+            return new WP_Error('mail_poll_locked', $message);
         }
 
         set_transient('guru_support_mail_lock', 1, 5 * MINUTE_IN_SECONDS);
         $started = Guru_Support_Desk_DB::now();
         $processed = 0;
+        $result = 0;
         update_option('guru_support_last_mail_cron_started', $started, false);
         update_option('guru_support_last_mail_check', $started, false);
         update_option('guru_support_last_mail_error', '', false);
-        Guru_Support_Desk_Log::info('mail_poll_started', __('Automatic mailbox polling started.', 'guru-support-desk'));
+        Guru_Support_Desk_Log::info('mail_poll_started', __('Mailbox polling started.', 'guru-support-desk'), array('source' => $source));
 
         try {
             Guru_Support_Desk_DB::maybe_upgrade();
@@ -214,33 +228,34 @@ final class Guru_Support_Desk_Mail {
                 $data = $result->get_error_data();
                 $processed = is_array($data) && isset($data['processed']) ? (int) $data['processed'] : 0;
                 update_option('guru_support_last_mail_error', $result->get_error_message(), false);
-                Guru_Support_Desk_Log::error(
-                    'mail_poll_error',
-                    $result->get_error_message(),
-                    array('code' => $result->get_error_code(), 'processed' => $processed)
-                );
+                Guru_Support_Desk_Log::error('mail_poll_error', $result->get_error_message(), array(
+                    'source' => $source,
+                    'code' => $result->get_error_code(),
+                    'processed' => $processed,
+                ));
             } else {
                 $processed = (int) $result;
             }
             self::retry_pending_cleanup();
             self::retry_missing_auto_replies();
         } catch (Throwable $e) {
+            $result = new WP_Error('mail_poll_exception', $e->getMessage());
             update_option('guru_support_last_mail_error', $e->getMessage(), false);
-            Guru_Support_Desk_Log::error(
-                'mail_poll_exception',
-                $e->getMessage(),
-                array('exception' => get_class($e))
-            );
+            Guru_Support_Desk_Log::error('mail_poll_exception', $e->getMessage(), array(
+                'source' => $source,
+                'exception' => get_class($e),
+            ));
         } finally {
             $completed = Guru_Support_Desk_DB::now();
             update_option('guru_support_last_mail_cron_completed', $completed, false);
             delete_transient('guru_support_mail_lock');
-            Guru_Support_Desk_Log::info(
-                'mail_poll_completed',
-                __('Automatic mailbox polling completed.', 'guru-support-desk'),
-                array('processed' => $processed)
-            );
+            Guru_Support_Desk_Log::info('mail_poll_completed', __('Mailbox polling completed.', 'guru-support-desk'), array(
+                'source' => $source,
+                'processed' => $processed,
+                'success' => !is_wp_error($result),
+            ));
         }
+        return $result;
     }
 
 
@@ -289,9 +304,14 @@ final class Guru_Support_Desk_Mail {
         return strtolower(trim((string) preg_replace('/[^a-z0-9]+/i', ' ', (string) $value)));
     }
 
+    private static $folder_discovery_failed = false;
+
     private static function mailbox_catalog($stream) {
+        self::$folder_discovery_failed = false;
         $mailboxes = @imap_getmailboxes($stream, self::mailbox_reference(), '*');
         if (!is_array($mailboxes)) {
+            self::$folder_discovery_failed = true;
+            Guru_Support_Desk_Log::warning('imap_folder_discovery_failed', __('IMAP folder discovery failed. Spam/Junk scanning may be incomplete.', 'guru-support-desk'));
             return array();
         }
 
@@ -381,7 +401,7 @@ final class Guru_Support_Desk_Mail {
                 }
             }
 
-            return array_keys($folders);
+            // Explicit folder names supplement automatic discovery instead of disabling it.
         }
 
         $common = array(
@@ -460,6 +480,7 @@ final class Guru_Support_Desk_Mail {
         $count = imap_num_msg($stream);
         $spam_folders = self::spam_mailbox_folders($stream);
         $spam_details = array();
+        $discovery_failed = self::$folder_discovery_failed;
 
         foreach ($spam_folders as $folder) {
             $status = @imap_status($stream, self::mailbox_string($folder), SA_MESSAGES);
@@ -472,7 +493,9 @@ final class Guru_Support_Desk_Mail {
 
         /* translators: %d: Number of messages currently in the configured IMAP folder. */
         $message = sprintf(__('IMAP connected. %d messages are currently in the configured folder.', 'guru-support-desk'), (int) $count);
-        if ($spam_details) {
+        if ($discovery_failed) {
+            $message .= ' ' . __('Warning: IMAP folder discovery failed; Spam/Junk coverage cannot be verified.', 'guru-support-desk');
+        } elseif ($spam_details) {
             $message .= ' ' . sprintf(
                 /* translators: 1: Plural suffix for "folder". 2: Comma-separated Spam/Junk folder details. */
                 __('Spam/Junk folder%1$s: %2$s.', 'guru-support-desk'),
@@ -922,27 +945,34 @@ final class Guru_Support_Desk_Mail {
         }
 
         $folders = self::spam_mailbox_folders($stream);
+        if (self::$folder_discovery_failed) {
+            imap_close($stream);
+            return new WP_Error('imap_spam_discovery', __('Could not discover IMAP folders; Spam/Junk scan completeness cannot be confirmed.', 'guru-support-desk'));
+        }
         if (!$folders) {
             imap_close($stream);
-            return 0;
+            Guru_Support_Desk_Log::warning('imap_spam_not_detected', __('No Spam/Junk folder was detected; check the folder override in Email Settings.', 'guru-support-desk'));
+            return new WP_Error('imap_spam_not_detected', __('No Spam/Junk folder was detected. Set an explicit Spam/Junk folder override in Email Settings.', 'guru-support-desk'));
         }
 
         $checkpoint_version = (int) self::opt('imap_spam_checkpoint_version', 0);
         $checkpoints = self::opt('imap_spam_checkpoints', array());
-        if (!is_array($checkpoints) || $checkpoint_version < 3) {
+        if (!is_array($checkpoints) || $checkpoint_version < 4) {
             $checkpoints = array();
-            update_option('guru_support_imap_spam_checkpoint_version', 3, false);
+            update_option('guru_support_imap_spam_checkpoint_version', 4, false);
             delete_option('guru_support_imap_spam_checkpoints');
         }
 
         $processed = 0;
         $opened = 0;
         $failed = array();
+        $message_errors = array();
 
         foreach ($folders as $folder) {
             $mailbox = self::mailbox_string($folder);
             if (!@imap_reopen($stream, $mailbox)) {
                 $failed[] = self::display_mailbox_folder($folder);
+                Guru_Support_Desk_Log::error('imap_spam_folder_open_failed', __('Could not open Spam/Junk folder.', 'guru-support-desk'), array('folder' => self::display_mailbox_folder($folder)));
                 continue;
             }
 
@@ -951,7 +981,13 @@ final class Guru_Support_Desk_Mail {
 
             $status = @imap_status($stream, $mailbox, SA_UIDVALIDITY);
             $uidvalidity = $status && !empty($status->uidvalidity) ? (int) $status->uidvalidity : 0;
+            $message_count = (int) imap_num_msg($stream);
             $all_uids = @imap_search($stream, 'ALL', SE_UID);
+            if (false === $all_uids && $message_count > 0) {
+                $failed[] = self::display_mailbox_folder($folder) . ' (search failed)';
+                Guru_Support_Desk_Log::error('imap_spam_search_failed', __('Could not enumerate messages in Spam/Junk folder.', 'guru-support-desk'), array('folder' => self::display_mailbox_folder($folder)));
+                continue;
+            }
             $all_uids = $all_uids ? array_values(array_unique(array_map('intval', $all_uids))) : array();
             sort($all_uids, SORT_NUMERIC);
 
@@ -962,45 +998,51 @@ final class Guru_Support_Desk_Mail {
 
             $stored_validity = (int) ($checkpoint['uidvalidity'] ?? 0);
             $last_uid = (int) ($checkpoint['last_uid'] ?? 0);
-            $highest_uid = $all_uids ? (int) end($all_uids) : 0;
             $full_scan = !$checkpoint || ($stored_validity && $uidvalidity && $stored_validity !== $uidvalidity);
+            $last_uid = $full_scan ? 0 : $last_uid;
+            $retry_uids = $full_scan ? array() : (array) ($checkpoint['failed_uids'] ?? array());
+            $available = array_fill_keys($all_uids, true);
+            $retry_uids = array_intersect_key($retry_uids, $available);
 
             foreach ($all_uids as $uid) {
-                if (!$full_scan && $uid <= $last_uid) {
+                if ($uid <= $last_uid && !isset($retry_uids[$uid])) {
                     continue;
                 }
 
                 $result = self::process_imap_message_safely($stream, $uid, $uidvalidity, $folder);
                 if (is_wp_error($result)) {
-                    imap_close($stream);
-                    return $result;
+                    $retry_uids[$uid] = true;
+                    $message_errors[] = self::display_mailbox_folder($folder) . ' UID ' . $uid . ': ' . $result->get_error_message();
+                } else {
+                    unset($retry_uids[$uid]);
+                    if ($result) {
+                        $processed++;
+                    }
                 }
-
                 $last_uid = max($last_uid, $uid);
-                if ($result) {
-                    $processed++;
-                }
             }
 
             $checkpoints[$key] = array(
                 'folder' => $folder,
                 'uidvalidity' => $uidvalidity,
-                'last_uid' => $highest_uid ?: $last_uid,
+                'last_uid' => $last_uid,
+                'failed_uids' => $retry_uids,
             );
             update_option('guru_support_imap_spam_checkpoints', $checkpoints, false);
         }
 
         imap_close($stream);
 
-        if (!$opened && $failed) {
+        if ($failed || $message_errors) {
             return new WP_Error(
                 'imap_spam_folder',
                 sprintf(
                     /* translators: 1: Plural suffix for "folder". 2: Comma-separated mailbox folder names. */
-                    __('Guru Support Desk could not open the configured/detected Spam/Junk mailbox folder%1$s: %2$s', 'guru-support-desk'),
+                    __('Guru Support Desk could not fully scan Spam/Junk folder%1$s: %2$s', 'guru-support-desk'),
                     1 === count($failed) ? '' : 's',
-                    implode(', ', $failed)
-                )
+                    implode(', ', array_merge($failed, $message_errors))
+                ),
+                array('processed' => $processed)
             );
         }
 
@@ -2537,53 +2579,55 @@ final class Guru_Support_Desk_Mail {
         }
 
         $messages = Guru_Support_Desk_DB::imap_messages_for_ticket($ticket_id);
-
         if (!$messages) {
             Guru_Support_Desk_DB::update_ticket($ticket_id, array('imap_cleanup_pending' => 0));
+            Guru_Support_Desk_Log::info('imap_cleanup_no_messages', __('Ticket has no stored inbound IMAP references to remove.', 'guru-support-desk'), array('ticket_id' => (int) $ticket_id));
             return true;
         }
 
         $stream = self::connect_imap();
         if (is_wp_error($stream)) {
             Guru_Support_Desk_DB::update_ticket($ticket_id, array('imap_cleanup_pending' => 1));
+            Guru_Support_Desk_Log::error('imap_cleanup_connect_failed', $stream->get_error_message(), array('ticket_id' => (int) $ticket_id));
             return $stream;
         }
 
         $message_ids = array();
         foreach ($messages as $message) {
-            if (!empty($message->message_id)) {
-                $message_ids[] = (string) $message->message_id;
+            $id = self::normalize_message_id($message->message_id ?? '');
+            if ($id) {
+                $message_ids[$id] = true;
             }
         }
-        $message_ids = array_values(array_unique($message_ids));
 
         $reference = self::mailbox_reference();
         $current_mailbox = self::mailbox_string();
         $mailboxes = @imap_getmailboxes($stream, $reference, '*');
         $failed = false;
         $targets = array();
+        $removed = 0;
+        $searched = 0;
+        $errors = array();
 
         if (is_array($mailboxes)) {
             foreach ($mailboxes as $mailbox) {
-                if (
-                    !empty($mailbox->name) &&
-                    (!defined('LATT_NOSELECT') || !((int) $mailbox->attributes & LATT_NOSELECT))
-                ) {
+                if (!empty($mailbox->name) && (!defined('LATT_NOSELECT') || !((int) $mailbox->attributes & LATT_NOSELECT))) {
                     $targets[] = (string) $mailbox->name;
                 }
             }
         } else {
             $failed = true;
+            $errors[] = 'Could not enumerate server folders.';
         }
 
         if (!in_array($current_mailbox, $targets, true)) {
             array_unshift($targets, $current_mailbox);
         }
-        $targets = array_values(array_unique($targets));
 
-        foreach ($targets as $mailbox_name) {
+        foreach (array_unique($targets) as $mailbox_name) {
             if (!@imap_reopen($stream, $mailbox_name)) {
                 $failed = true;
+                $errors[] = 'Could not open ' . self::display_mailbox_folder(self::mailbox_relative_folder($mailbox_name));
                 continue;
             }
 
@@ -2592,57 +2636,72 @@ final class Guru_Support_Desk_Mail {
             $status = @imap_status($stream, $mailbox_name, SA_UIDVALIDITY);
             $current_uidvalidity = $status && !empty($status->uidvalidity) ? (int) $status->uidvalidity : 0;
             $configured_folder = trim((string) self::opt('imap_folder', 'INBOX'));
+            $candidate_uids = array();
 
+            // A stored UID is valid only in its original folder and UIDVALIDITY epoch.
             foreach ($messages as $message) {
                 $uid = (int) $message->imap_uid;
                 $stored_validity = (int) $message->imap_uidvalidity;
-                $stored_folder = trim((string) $message->imap_folder);
-                $expected_folder = $stored_folder ?: $configured_folder;
+                $expected_folder = trim((string) $message->imap_folder) ?: $configured_folder;
+                if ($uid && $stored_validity && $current_uidvalidity && $stored_validity === $current_uidvalidity && 0 === strcasecmp($expected_folder, $relative_folder) && @imap_msgno($stream, $uid)) {
+                    $candidate_uids[$uid] = true;
+                }
+            }
 
-                if (
-                    $uid &&
-                    $stored_validity &&
-                    $current_uidvalidity &&
-                    $stored_validity === $current_uidvalidity &&
-                    0 === strcasecmp($expected_folder, $relative_folder)
-                ) {
-                    if (imap_msgno($stream, $uid)) {
-                        if (@imap_delete($stream, (string) $uid, FT_UID)) {
-                            $folder_deleted = true;
-                        } else {
-                            $failed = true;
-                        }
+            // Message-ID searches locate mail that was moved between folders since import.
+            foreach (array_keys($message_ids) as $message_id) {
+                $search_id = trim($message_id, '<>');
+                $search_id = str_replace(array('"', "\r", "\n", "\\"), '', $search_id);
+                if (!$search_id) {
+                    continue;
+                }
+                $searched++;
+                $matches = @imap_search($stream, 'HEADER Message-ID "' . $search_id . '"', SE_UID);
+                if (is_array($matches)) {
+                    foreach ($matches as $uid) {
+                        $candidate_uids[(int) $uid] = true;
                     }
                 }
             }
 
-            foreach ($message_ids as $message_id) {
-                $safe_id = str_replace(array('"', "\r", "\n"), '', $message_id);
-                $matches = @imap_search($stream, 'HEADER Message-ID "' . $safe_id . '"', SE_UID);
-                if (!$matches) {
+            foreach (array_keys($candidate_uids) as $uid) {
+                $msgno = @imap_msgno($stream, $uid);
+                if (!$msgno) {
                     continue;
                 }
-
-                foreach (array_unique(array_map('intval', $matches)) as $delete_uid) {
-                    if (@imap_delete($stream, (string) $delete_uid, FT_UID)) {
-                        $folder_deleted = true;
-                    } else {
-                        $failed = true;
-                    }
+                // Verify a known Message-ID whenever possible before deleting.
+                $header = @imap_headerinfo($stream, $msgno);
+                $actual_id = $header ? self::normalize_message_id($header->message_id ?? '') : '';
+                if ($actual_id && $message_ids && !isset($message_ids[$actual_id])) {
+                    continue;
+                }
+                if (@imap_delete($stream, (string) $uid, FT_UID)) {
+                    $folder_deleted = true;
+                    $removed++;
+                } else {
+                    $failed = true;
+                    $errors[] = 'Could not mark UID ' . $uid . ' deleted in ' . $relative_folder;
                 }
             }
 
             if ($folder_deleted && !@imap_expunge($stream)) {
                 $failed = true;
+                $errors[] = 'Could not expunge ' . $relative_folder;
             }
         }
 
-        imap_close($stream);
+        @imap_close($stream);
         Guru_Support_Desk_DB::update_ticket($ticket_id, array('imap_cleanup_pending' => $failed ? 1 : 0));
-
-        return $failed
-            ? new WP_Error('imap_delete', __('One or more mailbox folders could not be fully cleaned.', 'guru-support-desk'))
-            : true;
+        $context = array('ticket_id' => (int) $ticket_id, 'matched_deleted' => $removed, 'message_id_searches' => $searched, 'folders' => count($targets));
+        if ($errors) {
+            $context['errors'] = $errors;
+        }
+        if ($failed) {
+            Guru_Support_Desk_Log::error('imap_cleanup_failed', __('One or more mailbox folders could not be fully cleaned; retry scheduled.', 'guru-support-desk'), $context);
+            return new WP_Error('imap_delete', __('One or more mailbox folders could not be fully cleaned.', 'guru-support-desk'));
+        }
+        Guru_Support_Desk_Log::info('imap_cleanup_complete', __('Mailbox cleanup finished.', 'guru-support-desk'), $context);
+        return true;
     }
 
     public static function retry_pending_cleanup() {

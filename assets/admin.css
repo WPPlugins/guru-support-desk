@@ -415,6 +415,7 @@ vertical-align:middle;
 .gs-admin .gs-customer-count-link{text-decoration:none!important;font-weight:700}
 
 .gs-ticket-subject-wrap h2{display:flex;align-items:baseline;gap:0;flex-wrap:wrap}
+.gs-ticket-subject-wrap h2[hidden]{display:none!important}
 .gs-ticket-subject-wrap .gs-edit-ticket-subject{margin-left:8px;font-size:11px;line-height:1.3;white-space:nowrap}
 .gs-ticket-subject-editor{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 6px}
 .gs-ticket-subject-editor[hidden]{display:none!important}

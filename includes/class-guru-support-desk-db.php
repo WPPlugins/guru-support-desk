@@ -1462,7 +1462,15 @@ final class Guru_Support_Desk_DB {
         $query_args = array_merge(array(self::tickets_table()), $args);
 
         // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,PluginCheck.Security.DirectDB.UnescapedDBParameter -- Fixed plugin clauses with prepared values.
-        return $wpdb->get_results($wpdb->prepare($sql, $query_args)) ?: array();
+        $results = $wpdb->get_results($wpdb->prepare($sql, $query_args));
+        if (null === $results && $wpdb->last_error) {
+            Guru_Support_Desk_Log::error('merge_candidates_database_error', 'Merge candidate query failed.', array(
+                'ticket_id' => (int) $source_ticket_id,
+                'database_error' => $wpdb->last_error,
+            ));
+            return new WP_Error('merge_candidates_database_error', 'Unable to load merge candidates.');
+        }
+        return $results ?: array();
     }
 
     public static function same_merge_customer($source, $destination) {

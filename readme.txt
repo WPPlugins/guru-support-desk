@@ -4,7 +4,7 @@ Tags: support, helpdesk, ticket system, customer support, woocommerce
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.3
+Stable tag: 2.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -24,17 +24,17 @@ Key features:
 * Keep merged ticket history together when the surviving ticket is moved to Trash, restored, or permanently deleted.
 * Review a backend Activity log for ticket and agent actions, with agent, event, ticket/customer, date, search, and pagination controls.
 * Protect unsaved Replies and Internal Notes when an agent tries to leave a ticket.
-* Rename a ticket subject directly from the single-ticket screen with an inline AJAX editor. Subject changes are recorded in Activity and do not send customer email.
-* Process IMAP mail with automatic polling, cron health repair, resumable catch-up batches, failed-message retries, and continuous mailbox/database reconciliation.
+* Rename a ticket subject directly from the single-ticket screen with an inline AJAX editor. The ticket ID, conversation, attachments, CCs, assignments and email-thread matching are preserved; subject changes are recorded in Activity without sending customer email.
+* Process Inbox and discovered/configured Spam/Junk folders through one shared mailbox polling workflow for manual Check Mail Now and CRON, including retries, cleanup, and diagnostic reporting.
 * Keep one malformed email or unsupported charset from blocking newer mail.
 * Use persistent ticket CC participants with per-reply CC selection and secure inbound CC reply threading.
 * Reply with rich text, searchable emojis, attachments, and pasted/dragged inline images. Add private Internal Notes that customers never see.
 * Manage New, Open, Pending, Awaiting Reply, Closed, and Trash workflows with response-aging indicators, customer-response indicators, search, pagination, bulk actions, and permanent ticket-number continuity.
 * View customer ticket counts from ticket lists and jump directly to the related customer record.
-* Store attachments privately and enforce customer/agent access server-side.
+* Store attachments privately and enforce customer/agent access server-side. Verified JPG, PNG, GIF, and WebP attachments open in a new tab for viewing; other file types continue downloading.
 * Optionally show WooCommerce customer/order context and add Support to WooCommerce My Account.
 * Use WordPress mail or optional dedicated SMTP, plus configurable customer email header/footer, Reply-To routing, and design controls.
-* Use private diagnostic logging, enabled by default with 10-day retention and a Download Logs button.
+* Use private diagnostic logging, enabled by default with 10-day retention and a Download Debug button at the bottom of Activity; no debug content is displayed in the dashboard.
 * Use AJAX throughout the agent workflows for ticket loading, reassignment, status changes, replies, notes, merging, Trash/Restore actions, filtering, and other supported interactions.
 
 Guru Support Desk keeps ticket data inside the WordPress installation and does not send ticket data or telemetry to Guru Plugins. The bundled PDF documentation covers setup, permissions, ticket workflows, mailbox processing, security, logging, and troubleshooting in detail.
@@ -156,9 +156,29 @@ Yes. Notes are excluded server-side from customer-facing output and are never em
 
 Yes. Supported TinyMCE reply/note editors include a searchable emoji picker and support pasted or dragged PNG, JPEG, GIF, and WebP inline images. The front-end agent sender waits for pending inline-image uploads before submitting the reply.
 
+= Can I view image attachments without downloading them? =
+
+Yes. On agent and customer ticket views, click a JPG, PNG, GIF, or WebP attachment to open it in a new tab. Other supported attachments still download. Access remains restricted to authorized ticket participants through the secure WordPress attachment handler.
+
 = What attachment file types are accepted? =
 
 Guru Support Desk accepts JPEG, PNG, GIF, WebP, PDF, TXT, CSV, RTF, ICS, DOCX, XLSX, and PPTX attachments. Executable files, scripts, SVG files, ZIP files, and other archive formats are not accepted or copied into private uploads storage.
+
+= Can I rename a ticket without losing replies? =
+
+Yes. Open the ticket and select Edit Subject. Save or cancel inline. The ticket number and full conversation, attachments, agent assignment, and incoming reply threading remain associated with the ticket; no customer email is sent merely for a rename.
+
+= Do Check Mail Now and CRON process the same folders? =
+
+Yes. Both use the same mailbox-processing routine for Inbox and Spam/Junk messages, failed-message retries, pending mailbox cleanup, and related housekeeping. Spam/Junk automatic discovery is supplemented by any configured override.
+
+= When are processed emails deleted from the mail server? =
+
+Mailbox cleanup is limited to Closed or Trashed tickets. The cleanup routine attempts matching across available folders, including by Message-ID, and logs outcomes or failures; it does not remove mail associated with active tickets.
+
+= Where can I download diagnostics? =
+
+At the bottom of the backend Activity page, click Download Debug. Authorized administrators can download private diagnostic logs; their contents are never shown in the Activity view. Daily log files are retained for ten UTC calendar days.
 
 = Is IMAP required? =
 
@@ -252,7 +272,6 @@ Yes. Guru Support Desk retains supported legacy tables/options, shortcodes, cred
 = 2.1 =
 Polishes the front-end Support Agent ticket desk with the larger right-side heading avatar, improved accessibility, consistent search/filter/action sizing, and cleaner responsive wrapping.
 = 2.0 =
-* Added inline single-ticket subject renaming with AJAX save/cancel and Activity logging.
 Major feature release adding ticket merging, merged-ticket lifecycle handling, backend Activity auditing, unsaved composer protection, customer ticket counts, and substantial Agent Desk workflow improvements.
 
 = 1.0 =
@@ -263,6 +282,19 @@ Initial public release of Guru Support Desk.
 Discover more WordPress plugins from [Guru Plugins](https://plugins.guru-is.com).
 
 == Changelog ==
+
+= 2.4 (October 20, 2026) =
+* Improved IMAP Spam/Junk discovery: automatic detection and configured folder overrides now work together; failed folder access and message enumeration are reported.
+* Retained failed Spam/Junk message UIDs for retry without blocking newer messages; reset Spam/Junk scan checkpoints once to revisit previously missed mail.
+* Unified Check Mail Now and CRON through the same polling, retry, cleanup, and completion workflow.
+* Improved server-mail cleanup for Closed/Trashed tickets, including matching emails across folders by Message-ID and reporting cleanup failures. Active-ticket email remains protected.
+* Added Download Debug at the bottom of the Activity page. Logs are private, administrator-only downloads and are not displayed in the dashboard.
+* Enforced retention of ten UTC calendar days of diagnostic files using log-file dates.
+* Improved Merge Tickets candidate-loading AJAX error diagnostics and recovery from expired request tokens.
+* Updated secured ticket attachments so verified JPG, PNG, GIF, and WebP files open in a new browser tab for preview while other file types retain download behavior.
+* Added inline Edit Subject with AJAX Save/Cancel on ticket details; the ticket number, conversation, attachments, assignment, and email reply threading remain intact, and the subject change is audited without emailing the customer.
+* Fixed reply/note emoji insertion so every additional emoji appears at the end in the selected order.
+* Corrected misplaced attachment-response code in the frontend rendering routine, resolving the WordPress Plugin Check nonce-verification warning while preserving secure image previews.
 
 = 2.3 =
 * Added a support agent identification label above outgoing agent email replies without modifying reply content.

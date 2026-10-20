@@ -1,3 +1,15 @@
+2.4 - October 20, 2026
+- Corrected misplaced frontend attachment-response code flagged by WordPress Plugin Check; existing protected attachment handling remains in place.
+- Fixed reply/note emoji insertion so each newly selected emoji appends after the previous content instead of appearing before earlier emojis.
+- Added secure new-tab previews of validated JPG, PNG, GIF, and WebP ticket attachments in agent and customer views; other attachment types still download.
+- Combined automatic Spam/Junk discovery with configured folder overrides, with warnings for discovery, access, and message enumeration failures.
+- Retained failed Spam/Junk UIDs for retry; reset Junk/Spam checkpoints once to rescan previously missed messages.
+- Unified manual Check Mail Now and scheduled CRON processing into a shared mailbox polling routine.
+- Improved deletion of source mail for Closed and Trashed tickets, including Message-ID matching and cleanup failure diagnostics; active-ticket mail is preserved.
+- Added administrator-only Download Debug at the bottom of Activity, without displaying log contents, and enforced ten UTC days of dated diagnostic logs.
+- Improved Merge Tickets candidate AJAX error reporting, expired-token recovery, and debug diagnostics.
+- Added inline ticket Edit Subject with AJAX save/cancel while preserving ticket number, replies, CCs, attachments, assignment, and incoming reply threading; log subject changes without sending customer mail.
+
 2.3
 - Added a support agent identification label above outgoing agent email replies without modifying reply content.
 

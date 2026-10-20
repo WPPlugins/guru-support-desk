@@ -1748,6 +1748,24 @@ final class Guru_Support_Desk_Core {
         return false !== stripos($html, 'cid:' . $cid);
     }
 
+    /** Only verified raster image attachments may be displayed in the browser. */
+    public static function attachment_is_previewable_image($attachment, $path = null) {
+        $types = array('jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'gif' => 'image/gif', 'webp' => 'image/webp');
+        $name = (string) ($attachment->original_name ?? '');
+        $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        if (!isset($types[$extension]) || strtolower((string) ($attachment->mime_type ?? '')) !== $types[$extension]) {
+            return false;
+        }
+        if (null === $path) {
+            $path = self::attachment_file_path($attachment, true);
+        }
+        if (!$path || !is_file($path)) {
+            return false;
+        }
+        $info = @getimagesize($path);
+        return is_array($info) && isset($info['mime']) && $info['mime'] === $types[$extension];
+    }
+
     public static function conversation_message_html($message, $show_quoted_history = true, $frontend_agent = false) {
         $html = $message->body_html ?: wpautop(esc_html($message->body_text));
 

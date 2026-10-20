@@ -909,7 +909,7 @@ final class Guru_Support_Desk_Admin {
 
         echo '<div class="gs-section-head gs-ticket-edit-head"><div>';
         echo '<div class="gs-ticket-subject-wrap" data-ticket="' . (int) $ticket->id . '">';
-        echo '<h2><span class="gs-ticket-number">' . esc_html($ticket->ticket_number) . ' - </span><span class="gs-ticket-subject-text">' . esc_html($ticket->subject) . '</span> <button type="button" class="button-link gs-edit-ticket-subject">' . esc_html__('Edit Subject', 'guru-support-desk') . '</button></h2>';
+        echo '<h2><span class="gs-ticket-number">' . esc_html($ticket->ticket_number) . ' - </span><span class="gs-ticket-subject-text">' . esc_html($ticket->subject) . '</span> <button type="button" class="button-link gs-edit-ticket-subject" aria-label="Edit ticket subject" title="Edit ticket subject">' . esc_html__('Edit Subject', 'guru-support-desk') . '</button></h2>';
         echo '<div class="gs-ticket-subject-editor" hidden>';
         echo '<input type="text" class="gs-ticket-subject-input" value="' . esc_attr($ticket->subject) . '" maxlength="255">';
         echo '<button type="button" class="button button-primary button-small gs-save-ticket-subject">' . esc_html__('Save', 'guru-support-desk') . '</button> ';
@@ -1116,7 +1116,11 @@ final class Guru_Support_Desk_Admin {
                     $download_url,
                     'guru_support_download_' . (int) $attachment->id
                 );
-                echo '<a href="' . esc_url($url) . '">' . esc_html($attachment->original_name) . '</a> ';
+                $preview = Guru_Support_Desk_Core::attachment_is_previewable_image($attachment);
+                if ($preview) {
+                    $url = add_query_arg('inline', '1', $url);
+                }
+                echo '<a href="' . esc_url($url) . '"' . ($preview ? ' target="_blank" rel="noopener noreferrer"' : '') . '>' . esc_html($attachment->original_name) . '</a> ';
             }
             echo '</div>';
         }
@@ -2046,6 +2050,14 @@ final class Guru_Support_Desk_Admin {
             }
             echo '</nav>';
         }
+
+        // Download-only diagnostics. Never print sensitive log contents in the Activity UI.
+        $debug_url = wp_nonce_url(
+            admin_url('admin-post.php?action=guru_support_download_logs'),
+            'guru_support_download_logs'
+        );
+        echo '<p class="gs-activity-debug-download"><a class="button button-primary" href="' . esc_url($debug_url) . '">' .
+            esc_html__('Download Debug', 'guru-support-desk') . '</a></p>';
     }
 
     private function audit_ticket_event($event, $ticket, $message, $old_value = '', $new_value = '', $metadata = array()) {
@@ -2644,10 +2656,7 @@ final class Guru_Support_Desk_Admin {
     public function ajax_refresh_nonce() {
         $this->ajax_access();
 
-        if (
-            !Guru_Support_Desk_Core::is_agent(get_current_user_id()) ||
-            !current_user_can('guru_support_manage_tickets')
-        ) {
+        if (!current_user_can('guru_support_manage_tickets')) {
             wp_send_json_error(array('message' => __('Permission denied.', 'guru-support-desk')), 403);
         }
 
@@ -3301,7 +3310,20 @@ final class Guru_Support_Desk_Admin {
         }
 
         $items = array();
-        foreach (Guru_Support_Desk_DB::merge_candidates($source_id, $search) as $candidate) {
+        try {
+            $candidates = Guru_Support_Desk_DB::merge_candidates($source_id, $search);
+        } catch (Throwable $e) {
+            Guru_Support_Desk_Log::error('merge_candidates_exception', 'Unable to load merge candidates.', array(
+                'ticket_id' => $source_id,
+                'error_type' => get_class($e),
+                'error' => $e->getMessage(),
+            ));
+            wp_send_json_error(array('message' => __('Unable to load merge candidates. Download Debug from Activity for details.', 'guru-support-desk')), 500);
+        }
+        if (is_wp_error($candidates)) {
+            wp_send_json_error(array('message' => __('Unable to query merge candidates. Download Debug from Activity for details.', 'guru-support-desk')), 500);
+        }
+        foreach ($candidates as $candidate) {
             $full = Guru_Support_Desk_DB::get_ticket((int) $candidate->id);
             if (!$full || !$this->ticket_access_allowed($full)) {
                 continue;
@@ -4524,29 +4546,10 @@ final class Guru_Support_Desk_Admin {
         check_ajax_referer('guru_support_admin', 'nonce');
         $this->ajax_access();
         $this->apply_ajax_agent_context(!empty($_POST['frontend_agent']));
-        if (get_transient('guru_support_mail_lock')) {
-            wp_send_json_error(array('message' => __('A mail check is already running.', 'guru-support-desk')));
-        }
-        set_transient('guru_support_mail_lock', 1, 5 * MINUTE_IN_SECONDS);
-        update_option('guru_support_last_mail_check', Guru_Support_Desk_DB::now(), false);
-        Guru_Support_Desk_Log::info('manual_mail_check_started', __('Manual mailbox check started.', 'guru-support-desk'));
 
-        try {
-            Guru_Support_Desk_DB::maybe_upgrade();
-            $result = Guru_Support_Desk_Mail::process_mailbox();
-        } catch (Throwable $e) {
-            $result = new WP_Error('manual_mail_check_exception', $e->getMessage());
-        } finally {
-            delete_transient('guru_support_mail_lock');
-        }
-
+        // Manual checks use the exact same worker as scheduled mail polling.
+        $result = Guru_Support_Desk_Mail::run_mail_check('manual');
         if (is_wp_error($result)) {
-            update_option('guru_support_last_mail_error', $result->get_error_message(), false);
-            Guru_Support_Desk_Log::error(
-                'manual_mail_check_failed',
-                $result->get_error_message(),
-                array('code' => $result->get_error_code())
-            );
             wp_send_json_error(array('message' => $result->get_error_message()));
         }
 
@@ -4556,12 +4559,6 @@ final class Guru_Support_Desk_Admin {
             (int) $result
         );
 
-        update_option('guru_support_last_mail_error', '', false);
-        Guru_Support_Desk_Log::info(
-            'manual_mail_check_completed',
-            __('Manual mailbox check completed.', 'guru-support-desk'),
-            array('processed' => (int) $result)
-        );
         wp_send_json_success(array(
             'message' => $message,
             'newCount' => $this->response_new_count(),
@@ -4676,10 +4673,11 @@ final class Guru_Support_Desk_Admin {
             wp_die(esc_html__('Attachment file not found.', 'guru-support-desk'), 404);
         }
 
-        $inline = !empty($_GET['inline']) && $attachment->cid && 0 === strpos((string) $attachment->mime_type, 'image/');
+        $inline = !empty($_GET['inline']) && Guru_Support_Desk_Core::attachment_is_previewable_image($attachment, $path);
 
         nocache_headers();
-        header('Content-Type: ' . ($attachment->mime_type ?: 'application/octet-stream'));
+        header('X-Content-Type-Options: nosniff');
+        header('Content-Type: ' . ($inline ? strtolower((string) $attachment->mime_type) : 'application/octet-stream'));
         header('Content-Length: ' . filesize($path));
         header('Content-Disposition: ' . ($inline ? 'inline' : 'attachment') . '; filename="' . rawurlencode($attachment->original_name) . '"');
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- Stream a validated private attachment without loading it into memory.

@@ -301,11 +301,13 @@ final class Guru_Support_Desk_Frontend {
         if ($attachments) {
             echo '<div class="gs-front-attachments"><strong>' . esc_html__('Attachments:', 'guru-support-desk') . '</strong> ';
             foreach ($attachments as $attachment) {
-                $url = wp_nonce_url(
-                    admin_url('admin-post.php?action=guru_support_download&id=' . (int) $attachment->id),
-                    'guru_support_download_' . (int) $attachment->id
-                );
-                echo '<a href="' . esc_url($url) . '">' . esc_html($attachment->original_name) . '</a> ';
+                $preview = Guru_Support_Desk_Core::attachment_is_previewable_image($attachment);
+                $base_url = admin_url('admin-post.php?action=guru_support_download&id=' . (int) $attachment->id);
+                if ($preview) {
+                    $base_url = add_query_arg('inline', '1', $base_url);
+                }
+                $url = wp_nonce_url($base_url, 'guru_support_download_' . (int) $attachment->id);
+                echo '<a href="' . esc_url($url) . '"' . ($preview ? ' target="_blank" rel="noopener noreferrer"' : '') . '>' . esc_html($attachment->original_name) . '</a> ';
             }
             echo '</div>';
         }

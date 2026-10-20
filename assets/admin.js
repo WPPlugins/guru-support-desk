@@ -748,13 +748,13 @@
 
         const editor = emojiEditor;
         editor.focus();
-        if (emojiBookmark) {
-            try {
-                editor.selection.moveToBookmark(emojiBookmark);
-            } catch (e) {}
-        }
-
+        // Always append picked emojis to the end of the reply/note body.
+        // The bookmark captured when the picker first opened can point before
+        // the previous emoji when the picker is opened again.
+        editor.selection.select(editor.getBody(), true);
+        editor.selection.collapse(false);
         editor.insertContent(value);
+        emojiBookmark = null;
         rememberEmoji(value);
         updateCloseActionState();
         closeEmojiPicker(false);
@@ -2630,28 +2630,46 @@ $(document).on('click', '.gs-filter', function () {
 
         const run = function () {
             $results.html('<p class="gs-merge-loading">Loading...</p>');
-            mergeSearchRequest = ajax('guru_support_merge_candidates', {
-                ticket: $results.data('source-ticket'),
-                search: $modal.find('.gs-merge-search').val() || ''
-            }).done(function (res) {
-                if (!res.success) {
-                    $results.html($('<p>', {
+            const requestCandidates = function (retried) {
+                mergeSearchRequest = ajax('guru_support_merge_candidates', {
+                    ticket: $results.data('source-ticket'),
+                    search: $modal.find('.gs-merge-search').val() || ''
+                }).done(function (res) {
+                    if (!res.success) {
+                        $results.empty().append($('<p>', {
+                            class: 'gs-merge-empty',
+                            text: (res.data && res.data.message) || (cfg.mergeNoResults || 'No eligible tickets found for this customer.')
+                        }));
+                        return;
+                    }
+                    renderMergeCandidates((res.data && res.data.items) || []);
+                }).fail(function (xhr, status) {
+                    if (status === 'abort') {
+                        return;
+                    }
+                    // WordPress uses -1/403 for an expired AJAX nonce. Refresh only once.
+                    if (!retried && xhr && xhr.status === 403 && String(xhr.responseText || '').trim() === '-1') {
+                        refreshSecurityTokens().done(function () {
+                            if ($modal.is(':visible')) {
+                                requestCandidates(true);
+                            }
+                        }).fail(function () {
+                            $results.empty().append($('<p>', {
+                                class: 'gs-merge-empty',
+                                text: 'The session expired. Reload the Support Desk page and try again.'
+                            }));
+                        });
+                        return;
+                    }
+                    $results.empty().append($('<p>', {
                         class: 'gs-merge-empty',
-                        text: (res.data && res.data.message) || (cfg.mergeNoResults || 'No eligible tickets found for this customer.')
+                        text: requestErrorMessage(xhr, 'Could not load merge candidates.')
                     }));
-                    return;
-                }
-                renderMergeCandidates(res.data.items || []);
-            }).fail(function (xhr, status) {
-                if (status !== 'abort') {
-                    $results.html($('<p>', {
-                        class: 'gs-merge-empty',
-                        text: 'Could not load merge candidates.'
-                    }));
-                }
-            }).always(function () {
-                mergeSearchRequest = null;
-            });
+                }).always(function () {
+                    mergeSearchRequest = null;
+                });
+            };
+            requestCandidates(false);
         };
 
         if (immediate) {

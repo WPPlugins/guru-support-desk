@@ -121,10 +121,12 @@ final class Guru_Support_Desk_Log {
             return;
         }
 
-        $cutoff = time() - (self::RETENTION_DAYS * DAY_IN_SECONDS);
+        // Logs are daily UTC files. Retain today and the previous nine UTC dates,
+        // irrespective of the file mtime (which may change during backups/restores).
+        $oldest_date = gmdate('Y-m-d', time() - ((self::RETENTION_DAYS - 1) * DAY_IN_SECONDS));
         foreach (glob(trailingslashit($dir) . 'guru-support-desk-*.log') ?: array() as $file) {
-            $mtime = @filemtime($file);
-            if ($mtime && $mtime < $cutoff) {
+            if (preg_match('/^guru-support-desk-(\d{4}-\d{2}-\d{2})\.log$/', basename($file), $matches)
+                && $matches[1] < $oldest_date) {
                 wp_delete_file($file);
             }
         }
