@@ -989,8 +989,9 @@
     }
 
     function editorValue(id) {
-        if (window.tinymce && tinymce.get(id)) {
-            return tinymce.get(id).getContent();
+        const editor = window.tinymce && tinymce.get(id);
+        if (editor && !editor.isHidden()) {
+            return editor.getContent();
         }
         return $('#' + id).val() || '';
     }

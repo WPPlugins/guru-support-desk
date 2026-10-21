@@ -70,6 +70,30 @@ final class Guru_Support_Desk_Admin {
         }
     }
 
+    /**
+     * Render the native WordPress editor, including AJAX navigation support.
+     */
+    private function email_design_editor($option, $id, $name) {
+        $value = (string) get_option($option, '');
+        if (wp_doing_ajax()) {
+            // AJAX-loaded settings are initialized by wp.editor.initialize() in admin.js.
+            echo '<textarea id="' . esc_attr($id) . '" class="gs-rich-editor" name="' . esc_attr($name) . '" rows="12">' . esc_textarea($value) . '</textarea>';
+            return;
+        }
+        wp_editor($value, $id, array(
+            'textarea_name' => $name,
+            'textarea_rows' => 12,
+            'media_buttons' => true,
+            'teeny' => false,
+            'quicktags' => true,
+            'tinymce' => array(
+                'wpautop' => true,
+                'toolbar1' => 'formatselect,bold,italic,bullist,numlist,blockquote,alignleft,aligncenter,alignright,link,unlink,fullscreen,wp_adv',
+                'toolbar2' => 'strikethrough,hr,forecolor,pastetext,removeformat,charmap,outdent,indent,undo,redo,wp_help',
+            ),
+        ));
+    }
+
     public function menu() {
         $count = $this->response_new_count();
         $title = __('Guru Support Desk', 'guru-support-desk');
@@ -2193,9 +2217,11 @@ final class Guru_Support_Desk_Admin {
         echo '</div>';
 
         echo '<section class="gs-card"><h3>' . esc_html__('Email Header', 'guru-support-desk') . '</h3><p>' . esc_html__('This appears above the standardized Guru Support Desk email body.', 'guru-support-desk') . '</p>';
-        echo '<textarea id="gs-email-header" class="gs-rich-editor" name="email_header" rows="6">' . esc_textarea(get_option('guru_support_email_header')) . '</textarea></section>';
+        $this->email_design_editor('guru_support_email_header', 'gs-email-header', 'email_header');
+        echo '</section>';
         echo '<section class="gs-card"><h3>' . esc_html__('Email Footer', 'guru-support-desk') . '</h3><p>' . esc_html__('This appears below the standardized Guru Support Desk email body.', 'guru-support-desk') . '</p>';
-        echo '<textarea id="gs-email-footer" class="gs-rich-editor" name="email_footer" rows="6">' . esc_textarea(get_option('guru_support_email_footer')) . '</textarea></section>';
+        $this->email_design_editor('guru_support_email_footer', 'gs-email-footer', 'email_footer');
+        echo '</section>';
 
         echo '<section class="gs-card"><h3>' . esc_html__('Email Separators', 'guru-support-desk') . '</h3><p>' . esc_html__('The separators fade between the Line Color and Email Body Color. The header fades down into the body, and the footer fades up from the body into the line.', 'guru-support-desk') . '</p><div class="gs-design-grid">';
         $this->color_input('separator_color', __('Line Color', 'guru-support-desk'), '#dcdcde');

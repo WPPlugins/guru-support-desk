@@ -4,7 +4,7 @@ Tags: support, helpdesk, ticket system, customer support, woocommerce
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.4
+Stable tag: 2.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -282,6 +282,11 @@ Initial public release of Guru Support Desk.
 Discover more WordPress plugins from [Guru Plugins](https://plugins.guru-is.com).
 
 == Changelog ==
+
+= 2.5 (October 20, 2026) =
+* Fix native WordPress Code editor toolbar layout by excluding Quicktags buttons from full-width email settings input styling.
+* Use native WordPress rich text editors for the Email Header and Footer, including Visual, Code, and Add Media controls.
+* Correct full-width Code-mode editing and ensure HTML changes made in Code mode are saved correctly.
 
 = 2.4 (October 20, 2026) =
 * Improved IMAP Spam/Junk discovery: automatic detection and configured folder overrides now work together; failed folder access and message enumeration are reported.

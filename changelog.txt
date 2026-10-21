@@ -1,3 +1,8 @@
+2.5 - October 20, 2026
+- Fixed stretched native WordPress Code editor Quicktags buttons in Email Header and Footer by narrowing email form input styling.
+- Updated Email Header and Footer to native WordPress editors with improved Code-mode layout.
+- Corrected saving HTML changes made in Code mode.
+
 2.4 - October 20, 2026
 - Corrected misplaced frontend attachment-response code flagged by WordPress Plugin Check; existing protected attachment handling remains in place.
 - Fixed reply/note emoji insertion so each newly selected emoji appends after the previous content instead of appearing before earlier emojis.
