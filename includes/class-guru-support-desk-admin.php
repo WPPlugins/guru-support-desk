@@ -24,6 +24,7 @@ final class Guru_Support_Desk_Admin {
         $ajax = array(
             'guru_support_tab' => 'ajax_tab',
             'guru_support_reply' => 'ajax_reply',
+            'guru_support_forward_ticket' => 'ajax_forward_ticket',
             'guru_support_add_cc' => 'ajax_add_cc',
             'guru_support_note' => 'ajax_note',
             'guru_support_priority' => 'ajax_priority',
@@ -1059,9 +1060,20 @@ final class Guru_Support_Desk_Admin {
         echo '<button type="button" class="button gs-close-ticket" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Close', 'guru-support-desk') . '</button>';
         echo '<button type="button" class="button gs-close-no-reply" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Close / No Reply', 'guru-support-desk') . '</button>';
         echo '<button type="button" class="button gs-merge-ticket" data-ticket="' . (int) $ticket->id . '" data-ticket-number="' . esc_attr($ticket->ticket_number) . '">' . esc_html__('Merge', 'guru-support-desk') . '</button>';
+        echo '<button type="button" class="button gs-forward-ticket" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Forward', 'guru-support-desk') . '</button>';
         echo '<button type="button" class="button gs-trash-ticket" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Trash', 'guru-support-desk') . '</button>';
         echo '</span></div>';
         echo '</div>';
+        echo '<div id="gs-forward-modal" class="gs-confirm-modal" hidden aria-hidden="true">';
+        echo '<div class="gs-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="gs-forward-title">';
+        echo '<h2 id="gs-forward-title">' . esc_html__('Forward Ticket', 'guru-support-desk') . '</h2>';
+        echo '<p>' . esc_html__('Forward this ticket conversation to another email address.', 'guru-support-desk') . '</p>';
+        echo '<label class="gs-forward-label" for="gs-forward-recipient">' . esc_html__('Recipient Email', 'guru-support-desk') . '</label>';
+        echo '<input type="email" id="gs-forward-recipient" class="gs-forward-recipient" autocomplete="off" required value="">';
+        echo '<p class="gs-forward-error" role="alert" hidden></p>';
+        echo '<div class="gs-confirm-actions"><button type="button" class="button gs-forward-cancel">' . esc_html__('Cancel', 'guru-support-desk') . '</button>';
+        echo '<button type="button" class="button button-primary gs-forward-submit">' . esc_html__('Forward', 'guru-support-desk') . '</button></div>';
+        echo '</div></div>';
         echo '<div id="gs-merge-modal" class="gs-confirm-modal gs-merge-modal" hidden aria-hidden="true">';
         echo '<div class="gs-confirm-dialog gs-merge-dialog" role="dialog" aria-modal="true" aria-labelledby="gs-merge-title">';
         echo '<h2 id="gs-merge-title">' . esc_html__('Merge Ticket', 'guru-support-desk') . '</h2>';
@@ -2832,6 +2844,36 @@ final class Guru_Support_Desk_Admin {
             'priority' => $ticket->priority,
             'stateHtml' => $this->ticket_state_html($ticket),
         ));
+    }
+
+    public function ajax_forward_ticket() {
+        check_ajax_referer('guru_support_admin', 'nonce');
+        $this->ajax_access();
+        $this->apply_ajax_agent_context(!empty($_POST['frontend_agent']));
+        if (!current_user_can('guru_support_manage_tickets')) {
+            wp_send_json_error(array('message' => __('Permission denied.', 'guru-support-desk')), 403);
+        }
+
+        $ticket_id = absint($_POST['ticket'] ?? 0);
+        $ticket = Guru_Support_Desk_DB::get_ticket($ticket_id);
+        $this->require_ticket_access($ticket);
+        if (!$ticket || $ticket->trashed_at) {
+            wp_send_json_error(array('message' => __('Ticket not found.', 'guru-support-desk')), 404);
+        }
+
+        $recipient = sanitize_email(wp_unslash($_POST['recipient'] ?? ''));
+        if (!$recipient || !is_email($recipient)) {
+            wp_send_json_error(array('message' => __('Enter a valid forwarding email address.', 'guru-support-desk')), 400);
+        }
+        $result = Guru_Support_Desk_Mail::forward_ticket($ticket, $recipient);
+        if (is_wp_error($result)) {
+            wp_send_json_error(array('message' => $result->get_error_message()), 400);
+        }
+        wp_send_json_success(array('message' => sprintf(
+            /* translators: %s: Recipient email address. */
+            __('Ticket forwarded to %s.', 'guru-support-desk'),
+            $recipient
+        )));
     }
 
     public function ajax_reply() {

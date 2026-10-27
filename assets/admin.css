@@ -25,7 +25,7 @@
 .gs-section-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .gs-modal[hidden]{display:none}
 body.gs-modal-open{overflow:hidden}
-.gs-modal{position:fixed;inset:0;z-index:100100;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}
+.gs-modal{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}
 .gs-modal-backdrop{position:absolute;inset:0;width:100%;height:100%;border:0;background:rgba(0,0,0,.55);cursor:default}
 .gs-modal-dialog{position:relative;z-index:1;width:min(820px,100%);max-height:calc(100vh - 48px);overflow:auto;background:#fff;border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
 .gs-modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding:20px 22px 0}
@@ -185,7 +185,7 @@ body.gs-modal-open{overflow:hidden}
 
 
 .gs-auto-refresh-modal[hidden]{display:none}
-.gs-auto-refresh-modal{position:fixed;inset:0;z-index:100100;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.16);padding:20px}
+.gs-auto-refresh-modal{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.16);padding:20px}
 .gs-auto-refresh-dialog{display:flex;align-items:center;gap:12px;min-width:260px;max-width:420px;background:#fff;border:1px solid #dcdcde;border-left:4px solid #ef2015;border-radius:8px;box-shadow:0 10px 35px rgba(0,0,0,.18);padding:16px 18px}
 .gs-auto-refresh-dialog .spinner{float:none;margin:0}
 .gs-auto-refresh-dialog strong,.gs-auto-refresh-dialog span{display:block}
@@ -194,7 +194,7 @@ body.gs-modal-open{overflow:hidden}
 
 
 .gs-confirm-modal[hidden]{display:none}
-.gs-confirm-modal{position:fixed;inset:0;z-index:100120;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.28);padding:20px}
+.gs-confirm-modal{position:fixed;inset:0;z-index:2147483002;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.28);padding:20px}
 .gs-confirm-dialog{width:min(440px,calc(100vw - 40px));background:#fff;border:1px solid #dcdcde;border-top:4px solid #ef2015;border-radius:8px;box-shadow:0 18px 55px rgba(0,0,0,.24);padding:20px}
 .gs-confirm-dialog h2{margin:0 0 10px;font-size:18px;line-height:1.3}
 .gs-confirm-dialog p{margin:0;color:#3c434a;font-size:13px;line-height:1.55}
@@ -238,7 +238,7 @@ body.gs-confirm-open{overflow:hidden}
 
 /* Reply and Note emoji picker */
 .gs-emoji-picker[hidden]{display:none}
-.gs-emoji-picker{position:fixed;z-index:100140;width:min(420px,calc(100vw - 24px));max-height:min(500px,calc(100vh - 24px));box-sizing:border-box;background:#fff;border:1px solid #c3c4c7;border-radius:8px;box-shadow:0 18px 50px rgba(0,0,0,.22);padding:12px}
+.gs-emoji-picker{position:fixed;z-index:2147483200;width:min(420px,calc(100vw - 24px));max-height:min(500px,calc(100vh - 24px));box-sizing:border-box;background:#fff;border:1px solid #c3c4c7;border-radius:8px;box-shadow:0 18px 50px rgba(0,0,0,.22);padding:12px}
 .gs-emoji-search{display:flex;align-items:center;gap:8px;margin:0 0 10px}
 .gs-emoji-search-input{flex:1;min-width:0;min-height:36px}
 .gs-emoji-close{appearance:none;flex:0 0 36px;width:36px;height:36px;border:1px solid #c3c4c7;background:#fff;border-radius:4px;padding:0;color:#50575e;font-size:24px;line-height:32px;text-align:center;cursor:pointer}
@@ -435,3 +435,16 @@ vertical-align:middle;
 .gs-admin #wp-gs-email-footer-wrap .wp-editor-container { width:100%; min-width:0; }
 .gs-admin #wp-gs-email-header-wrap textarea.wp-editor-area,
 .gs-admin #wp-gs-email-footer-wrap textarea.wp-editor-area { display:block; width:100%!important; max-width:100%!important; min-height:260px; box-sizing:border-box; resize:vertical; }
+
+#gs-forward-modal .gs-forward-label{display:block;margin:18px 0 8px;font-weight:600;line-height:1.4}
+#gs-forward-modal .gs-forward-recipient{display:block;width:100%;max-width:100%;min-height:40px;padding:8px 12px;box-sizing:border-box}
+#gs-forward-modal .gs-forward-error{margin-top:8px;color:#b32d2e}
+#gs-forward-modal .gs-forward-error[hidden]{display:none}
+
+/* Consistent spacing for fields across admin dialogs. Keep native editor controls intact. */
+.gs-confirm-dialog label:not(.gs-checkbox-field){display:block;margin:16px 0 8px;font-weight:600;line-height:1.4}
+.gs-confirm-dialog input[type="text"],.gs-confirm-dialog input[type="email"],.gs-confirm-dialog input[type="search"],.gs-confirm-dialog select,.gs-confirm-dialog textarea{display:block;max-width:100%;box-sizing:border-box;padding:8px 12px;min-height:40px}
+.gs-confirm-dialog input[type="text"],.gs-confirm-dialog input[type="email"],.gs-confirm-dialog input[type="search"],.gs-confirm-dialog select,.gs-confirm-dialog textarea{width:100%}
+.gs-confirm-dialog textarea{min-height:90px}
+.gs-modal-dialog .gs-form-card input[type="text"],.gs-modal-dialog .gs-form-card input[type="email"],.gs-modal-dialog .gs-form-card select,.gs-modal-dialog .gs-form-card textarea{padding:8px 12px;box-sizing:border-box}
+.gs-modal-dialog .gs-form-card label{gap:8px;margin-bottom:16px}

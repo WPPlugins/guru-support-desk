@@ -52,6 +52,13 @@
         }
     }
 
+    function inlineImageFilename(filename, blob) {
+        const extensions = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+        const ext = extensions[blob.type];
+        const base = String(filename || 'pasted-image').replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9._-]/g, '-') || 'pasted-image';
+        return ext ? base + '.' + ext : (filename || 'pasted-image.png');
+    }
+
     function uploadInlineImage(editorId, blobInfo, success, failure) {
         if (!cfg.inlineToken || !cfg.inlineNonce) {
             failure(cfg.uploadImageFailed || 'The pasted image could not be uploaded.');
@@ -65,7 +72,8 @@
         fd.append('nonce', cfg.inlineNonce);
         fd.append('inline_token', cfg.inlineToken);
         fd.append('ticket', parseInt($('#' + editorId).attr('data-ticket') || 0, 10));
-        fd.append('image', blobInfo.blob(), (blobInfo.filename ? blobInfo.filename() : '') || 'pasted-image.png');
+        const blob = blobInfo.blob();
+        fd.append('image', blob, inlineImageFilename((blobInfo.filename ? blobInfo.filename() : '') || 'pasted-image.png', blob));
 
         inlineUploadState(editorId, true, cfg.uploadingImage || 'Uploading image...');
 
@@ -83,8 +91,11 @@
 
             uploadError = (res && res.data && res.data.message) || cfg.uploadImageFailed || 'The pasted image could not be uploaded.';
             failure(uploadError);
-        }).fail(function () {
-            uploadError = cfg.uploadImageFailed || 'The pasted image could not be uploaded.';
+        }).fail(function (xhr) {
+            uploadError = (xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message) ||
+                (xhr.status === 413 ? 'The pasted image exceeds the server upload limit.' : '') ||
+                (xhr.status === 403 ? 'The image upload was blocked. Check the server security rules and try again.' : '') ||
+                cfg.uploadImageFailed || 'The pasted image could not be uploaded.';
             failure(uploadError);
         }).always(function () {
             inlineUploadState(editorId, false, uploadError, !!uploadError);

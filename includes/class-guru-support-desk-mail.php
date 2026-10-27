@@ -2397,6 +2397,56 @@ final class Guru_Support_Desk_Mail {
         return true;
     }
 
+    /**
+     * Forward a full ticket conversation without changing its status or customer.
+     * The original customer headers are included so Project Manager can identify forwards.
+     */
+    public static function forward_ticket($ticket, $recipient) {
+        $recipient = sanitize_email($recipient);
+        if (!$ticket || !is_email($recipient)) {
+            return new WP_Error('forward_recipient', __('Invalid forwarding destination.', 'guru-support-desk'));
+        }
+        $messages = Guru_Support_Desk_DB::get_messages((int) $ticket->id);
+        $html = '<h2>' . esc_html($ticket->subject) . '</h2>';
+        $html .= '<p><strong>Ticket:</strong> ' . esc_html($ticket->ticket_number) . '</p>';
+        $html .= '<p><strong>From:</strong> ' . esc_html($ticket->customer_name ?: $ticket->customer_email)
+            . ' &lt;' . esc_html($ticket->customer_email) . '&gt;</p>';
+        $html .= '<p><strong>Subject:</strong> ' . esc_html($ticket->subject) . '</p><hr>';
+        $attachments = array();
+        $total_attachment_bytes = 0;
+        foreach ($messages as $message) {
+            if ('note' === $message->author_type || 'system' === $message->author_type) {
+                continue; // Never disclose private agent notes or system events.
+            }
+            $sender = sanitize_email($message->sender_email);
+            $html .= '<p><strong>From:</strong> ' . esc_html($message->sender_name ?: $sender)
+                . ' &lt;' . esc_html($sender) . '&gt;<br><strong>Date:</strong> '
+                . esc_html($message->created_at) . '</p>';
+            $html .= wp_kses_post($message->body_html) . '<hr>';
+            foreach (Guru_Support_Desk_DB::get_attachments((int) $message->id) as $attachment) {
+                $path = Guru_Support_Desk_Core::attachment_file_path($attachment);
+                if (!$path || !is_file($path)) {
+                    continue;
+                }
+                $size = filesize($path);
+                if (false === $size || $total_attachment_bytes + $size > 15 * 1024 * 1024) {
+                    return new WP_Error('forward_attachment_limit', __('Ticket attachments exceed the 15 MB forwarding limit.', 'guru-support-desk'));
+                }
+                $total_attachment_bytes += $size;
+                $attachments[] = array(
+                    'path' => $path,
+                    'name' => sanitize_file_name((string) $attachment->original_name) ?: basename($path),
+                );
+            }
+        }
+        return self::send_via_smtp(
+            $recipient,
+            'Fwd: ' . sanitize_text_field($ticket->subject),
+            $html,
+            $attachments
+        );
+    }
+
     private static function send_via_smtp($to, $subject, $html, $attachments = array()) {
         require_once ABSPATH . WPINC . '/PHPMailer/PHPMailer.php';
         require_once ABSPATH . WPINC . '/PHPMailer/SMTP.php';
@@ -2427,10 +2477,11 @@ final class Guru_Support_Desk_Mail {
 
             self::configure_phpmailer($mail);
 
-            foreach ((array) $attachments as $path) {
-                $path = (string) $path;
+            foreach ((array) $attachments as $attachment) {
+                $path = is_array($attachment) ? (string) ($attachment['path'] ?? '') : (string) $attachment;
+                $name = is_array($attachment) ? (string) ($attachment['name'] ?? '') : '';
                 if ($path && is_file($path)) {
-                    $mail->addAttachment($path);
+                    $mail->addAttachment($path, $name ?: basename($path));
                 }
             }
 

@@ -4,7 +4,7 @@ Tags: support, helpdesk, ticket system, customer support, woocommerce
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.5
+Stable tag: 2.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -23,6 +23,7 @@ Key features:
 * Merge two eligible tickets from the same customer/email, choose which ticket remains as the main ticket, preserve chronological conversation history, and retain clear merge-history notes.
 * Keep merged ticket history together when the surviving ticket is moved to Trash, restored, or permanently deleted.
 * Review a backend Activity log for ticket and agent actions, with agent, event, ticket/customer, date, search, and pagination controls.
+* Forward a single ticket from its bottom action bar using an in-page recipient modal. Sending runs via AJAX, shows "Forwarded" without leaving the ticket, includes public conversation and available attachments (up to 15 MB), and excludes private notes.
 * Protect unsaved Replies and Internal Notes when an agent tries to leave a ticket.
 * Rename a ticket subject directly from the single-ticket screen with an inline AJAX editor. The ticket ID, conversation, attachments, CCs, assignments and email-thread matching are preserved; subject changes are recorded in Activity without sending customer email.
 * Process Inbox and discovered/configured Spam/Junk folders through one shared mailbox polling workflow for manual Check Mail Now and CRON, including retries, cleanup, and diagnostic reporting.
@@ -282,6 +283,14 @@ Initial public release of Guru Support Desk.
 Discover more WordPress plugins from [Guru Plugins](https://plugins.guru-is.com).
 
 == Changelog ==
+
+= 2.6 (October 20, 2026) =
+* Improved Forward AJAX feedback with a sending indicator, a bounded request timeout, and explicit failure details in the modal.
+* Added Forward in the bottom action row of individual tickets.
+* Forward opens an in-page modal with a blank, required recipient field.
+* Sends via AJAX using the configured SMTP transport, then shows "Forwarded" beside the action without refreshing or leaving the ticket.
+* Forwards customer identity, ticket number, subject, public conversation and available attachments (15 MB total maximum); excludes private notes and system events.
+* Keeps the original ticket status, messages and assignments unchanged.
 
 = 2.5 (October 20, 2026) =
 * Fix native WordPress Code editor toolbar layout by excluding Quicktags buttons from full-width email settings input styling.

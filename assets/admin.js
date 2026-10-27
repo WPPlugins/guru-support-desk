@@ -877,6 +877,13 @@
         }
     }
 
+    function inlineImageFilename(filename, blob) {
+        const extensions = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+        const ext = extensions[blob.type];
+        const base = String(filename || 'pasted-image').replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9._-]/g, '-') || 'pasted-image';
+        return ext ? base + '.' + ext : (filename || 'pasted-image.png');
+    }
+
     function uploadInlineImage(editorId, blobInfo, success, failure) {
         if (!cfg.inlineToken || !cfg.inlineNonce) {
             failure(cfg.uploadImageFailed || 'The pasted image could not be uploaded.');
@@ -895,7 +902,7 @@
         if (parseInt(cfg.frontendAgent || 0, 10) === 1) {
             fd.append('frontend_agent', '1');
         }
-        fd.append('image', blob, filename || 'pasted-image.png');
+        fd.append('image', blob, inlineImageFilename(filename, blob));
 
         inlineUploadState(editorId, true, cfg.uploadingImage || 'Uploading image...');
 
@@ -913,8 +920,11 @@
 
             uploadError = (res && res.data && res.data.message) || cfg.uploadImageFailed || 'The pasted image could not be uploaded.';
             failure(uploadError);
-        }).fail(function () {
-            uploadError = cfg.uploadImageFailed || 'The pasted image could not be uploaded.';
+        }).fail(function (xhr) {
+            uploadError = (xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message) ||
+                (xhr.status === 413 ? 'The pasted image exceeds the server upload limit.' : '') ||
+                (xhr.status === 403 ? 'The image upload was blocked. Check the server security rules and try again.' : '') ||
+                cfg.uploadImageFailed || 'The pasted image could not be uploaded.';
             failure(uploadError);
         }).always(function () {
             inlineUploadState(editorId, false, uploadError, !!uploadError);
@@ -2897,6 +2907,83 @@ $(document).on('click', '.gs-filter', function () {
         }).always(function () {
             setBusy($button, false);
         });
+    });
+
+    let forwardOpener = null;
+    let forwardBusy = false;
+    function closeForwardModal() {
+        if (forwardBusy) return;
+        $('#gs-forward-modal').prop('hidden', true).attr('aria-hidden', 'true');
+        $('body').removeClass('gs-confirm-open');
+        if (forwardOpener && document.contains(forwardOpener)) forwardOpener.focus();
+        forwardOpener = null;
+    }
+
+    $(document).on('click', '.gs-forward-ticket', function () {
+        forwardOpener = this;
+        const $modal = $('#gs-forward-modal');
+        $modal.data('ticket', $(this).data('ticket'));
+        $modal.find('.gs-forward-recipient').val('');
+        $modal.find('.gs-forward-error').prop('hidden', true).text('');
+        $modal.prop('hidden', false).attr('aria-hidden', 'false');
+        $('body').addClass('gs-confirm-open');
+        $modal.find('.gs-forward-recipient').trigger('focus').trigger('select');
+    });
+
+    $(document).on('click', '.gs-forward-cancel', closeForwardModal);
+    $(document).on('keydown', '#gs-forward-modal', function (event) {
+        if (event.key === 'Escape') { event.preventDefault(); closeForwardModal(); }
+        if (event.key === 'Enter' && event.target.id === 'gs-forward-recipient') {
+            event.preventDefault();
+            $(this).find('.gs-forward-submit').trigger('click');
+        }
+        if (event.key === 'Tab') {
+            const $focusable = $(this).find('.gs-forward-recipient, .gs-forward-cancel, .gs-forward-submit');
+            const first = $focusable[0], last = $focusable[$focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        }
+    });
+
+    $(document).on('click', '.gs-forward-submit', function () {
+        if (forwardBusy) return;
+        const $modal = $('#gs-forward-modal');
+        const email = String($modal.find('.gs-forward-recipient').val() || '').trim();
+        const $error = $modal.find('.gs-forward-error');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            $error.text('Enter a valid email address.').prop('hidden', false);
+            return;
+        }
+        $error.prop('hidden', true).text('');
+        const $submit = $(this);
+        forwardBusy = true;
+        setBusy($submit, true);
+        $submit.text('Forwarding…');
+        $error.text('Sending ticket. Please wait…').prop('hidden', false);
+        const payload = {action: 'guru_support_forward_ticket', nonce: cfg.nonce, ticket: $modal.data('ticket'), recipient: email};
+        if (parseInt(cfg.frontendAgent || 0, 10) === 1) payload.frontend_agent = 1;
+        const request = $.ajax({url: cfg.ajaxUrl, method: 'POST', data: payload, dataType: 'json', timeout: 45000});
+        request
+            .done(function (res) {
+                if (res && res.success) {
+                    const $opener = $(forwardOpener);
+                    forwardBusy = false;
+                    closeForwardModal();
+                    inlineStatus($opener, 'success', 'Forwarded');
+                } else {
+                    $error.text(res && res.data && res.data.message ? res.data.message : 'Forward failed.').prop('hidden', false);
+                }
+            }).fail(function (xhr) {
+                const message = xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message;
+                const detail = xhr.statusText === 'timeout'
+                    ? 'The forwarding request timed out. Delivery status is unknown. Check Sent mail before trying again to avoid duplicates.'
+                    : (message || 'Forward failed (HTTP ' + xhr.status + ').');
+                $error.text(detail).prop('hidden', false);
+            }).always(function () {
+                forwardBusy = false;
+                setBusy($submit, false);
+                $submit.text('Forward');
+            });
     });
 
     $(document).on('click', '.gs-trash-ticket', function () {

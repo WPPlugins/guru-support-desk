@@ -535,3 +535,32 @@ overflow:hidden!important;
 .gs-ticket-subject-editor{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 6px}
 .gs-ticket-subject-editor[hidden]{display:none!important}
 .gs-ticket-subject-input{min-width:min(520px,100%);max-width:100%}
+
+/* Forward Ticket: ensure native-looking field spacing in the frontend agent modal,
+   including when the modal is moved to the body-level modal root. */
+.guru-support-agent-desk #gs-forward-modal .gs-confirm-dialog,
+body > .gs-agent-modal-root #gs-forward-modal .gs-confirm-dialog{
+box-sizing:border-box;max-width:min(520px,calc(100vw - 32px));width:100%;
+padding:24px;
+}
+.guru-support-agent-desk #gs-forward-modal .gs-confirm-dialog h2,
+body > .gs-agent-modal-root #gs-forward-modal .gs-confirm-dialog h2{
+font-size:22px!important;line-height:1.3!important;margin:0 0 12px!important;
+}
+.guru-support-agent-desk #gs-forward-modal .gs-forward-label,
+body > .gs-agent-modal-root #gs-forward-modal .gs-forward-label{
+display:block!important;margin:20px 0 9px!important;font-size:14px!important;
+font-weight:600!important;line-height:1.5!important;
+}
+.guru-support-agent-desk #gs-forward-modal input.gs-forward-recipient,
+body > .gs-agent-modal-root #gs-forward-modal input.gs-forward-recipient{
+display:block!important;width:100%!important;max-width:100%!important;
+min-height:44px!important;box-sizing:border-box!important;
+margin:0!important;padding:10px 14px!important;font-size:15px!important;
+line-height:1.4!important;border:1px solid #9ca3af!important;border-radius:5px!important;
+background:#fff!important;color:#1f2937!important;
+}
+.guru-support-agent-desk #gs-forward-modal .gs-confirm-actions,
+body > .gs-agent-modal-root #gs-forward-modal .gs-confirm-actions{
+display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:22px;
+}

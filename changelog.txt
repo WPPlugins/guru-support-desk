@@ -1,3 +1,15 @@
+= 2.7 =
+* Correct clipboard image filenames to match the uploaded image format in staff and customer ticket editors.
+* Show actual upload errors, including server limits, permission blocks, and file storage failures, instead of generic image upload errors.
+
+2.6 - October 20, 2026
+- Added forwarding progress and inline AJAX timeout/failure feedback.
+- Added Forward to the bottom action row of individual support tickets.
+- Forward uses an in-page modal with an blank required recipient field.
+- SMTP forwarding runs via AJAX; success displays "Forwarded" beside the button without navigation or reload.
+- Includes customer details, ticket number, public correspondence and available attachments up to 15 MB, excluding private notes and system events.
+- Leaves the original ticket unchanged.
+
 2.5 - October 20, 2026
 - Fixed stretched native WordPress Code editor Quicktags buttons in Email Header and Footer by narrowing email form input styling.
 - Updated Email Header and Footer to native WordPress editors with improved Code-mode layout.

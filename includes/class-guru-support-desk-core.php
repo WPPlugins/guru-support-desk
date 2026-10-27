@@ -1279,7 +1279,17 @@ final class Guru_Support_Desk_Core {
 
         // phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Handler verifies the nonce above; native upload error code is cast and validated.
         if (empty($_FILES['image']) || UPLOAD_ERR_OK !== (int) ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE)) {
-            wp_send_json_error(array('message' => __('The pasted image could not be uploaded.', 'guru-support-desk')));
+            $upload_error = (int) ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE);
+            $upload_messages = array(
+                UPLOAD_ERR_INI_SIZE => __('The pasted image exceeds the server upload limit.', 'guru-support-desk'),
+                UPLOAD_ERR_FORM_SIZE => __('The pasted image exceeds the form upload limit.', 'guru-support-desk'),
+                UPLOAD_ERR_PARTIAL => __('The pasted image was only partially uploaded. Try again.', 'guru-support-desk'),
+                UPLOAD_ERR_NO_FILE => __('No image was received. Paste the image again.', 'guru-support-desk'),
+                UPLOAD_ERR_NO_TMP_DIR => __('The server temporary upload directory is missing.', 'guru-support-desk'),
+                UPLOAD_ERR_CANT_WRITE => __('The server could not write the pasted image.', 'guru-support-desk'),
+                UPLOAD_ERR_EXTENSION => __('A server PHP extension blocked the image upload.', 'guru-support-desk'),
+            );
+            wp_send_json_error(array('message' => $upload_messages[$upload_error] ?? __('The pasted image could not be uploaded.', 'guru-support-desk')), 400);
         }
 
         // phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Handler verifies the nonce above; native upload metadata is validated before storage.
@@ -1308,9 +1318,13 @@ final class Guru_Support_Desk_Core {
             wp_send_json_error(array('message' => __('Only valid PNG, JPEG, GIF, or WebP images can be pasted into a ticket.', 'guru-support-desk')));
         }
 
-        if (!preg_match('/\.(jpe?g|png|gif|webp)$/i', $name)) {
+        // Clipboard blobs may carry a filename extension that disagrees with the actual image bytes.
+        $expected_extension = $extensions[$actual_mime];
+        $current_extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        $valid_extensions = 'image/jpeg' === $actual_mime ? array('jpg', 'jpeg', 'jpe') : array($expected_extension);
+        if (!in_array($current_extension, $valid_extensions, true)) {
             $base_name = sanitize_file_name(pathinfo($name, PATHINFO_FILENAME));
-            $name = ($base_name ?: 'pasted-image') . '.' . $extensions[$actual_mime];
+            $name = ($base_name ?: 'pasted-image') . '.' . $expected_extension;
         }
 
         $mime = self::allowed_attachment($name, $tmp);
@@ -1341,7 +1355,7 @@ final class Guru_Support_Desk_Core {
         );
 
         if (is_wp_error($handled)) {
-            wp_send_json_error(array('message' => __('The pasted image could not be stored.', 'guru-support-desk')));
+            wp_send_json_error(array('message' => $handled->get_error_message()), 400);
         }
 
         $data['files'][$file_id] = array(
