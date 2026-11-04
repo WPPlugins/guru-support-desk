@@ -4,7 +4,7 @@ Tags: support, helpdesk, ticket system, customer support, woocommerce
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.7
+Stable tag: 2.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -283,6 +283,18 @@ Initial public release of Guru Support Desk.
 Discover more WordPress plugins from [Guru Plugins](https://plugins.guru-is.com).
 
 == Changelog ==
+
+= 2.8 (November 4, 2026) =
+* Sanitized PHP upload error metadata before reading its status, resolving the WordPress Plugin Check warning for inline image uploads without changing upload behavior.
+* Fixed merge eligibility for New, Open, Pending, and Awaiting Reply tickets, all of which are active tickets. Closed, trashed, and already merged tickets remain excluded.
+* Replaced generic ticket merge errors with specific reasons for missing, trashed, or previously merged source tickets, including the destination ticket number when available.
+* Improved merge diagnostics to record ticket IDs and validation failure reasons.
+* Limited merge candidate selection to active, unmerged base tickets; excluded closed and previously merged tickets from the list.
+* Changed merge direction to keep the ticket currently being viewed as the destination by default, with an explicit option to reverse the direction.
+* Added server-side validation of merge eligibility before applying changes.
+* Improved merge modal AJAX feedback so failed requests display their error in the modal instead of behind it.
+* Close the merge modal and load the destination ticket only after a confirmed successful merge; prevent duplicate submissions while processing.
+* Corrected hidden merge modal panel visibility to prevent unintended controls from appearing.
 
 = 2.6 (October 20, 2026) =
 * Improved Forward AJAX feedback with a sending indicator, a bounded request timeout, and explicit failure details in the modal.

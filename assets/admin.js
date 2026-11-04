@@ -2585,8 +2585,24 @@ $(document).on('click', '.gs-filter', function () {
 
     let mergeSearchTimer = null;
     let mergeSearchRequest = null;
+    let mergeSubmitting = false;
+
+    function mergeError(message) {
+        const $modal = $('#gs-merge-modal');
+        let $error = $modal.find('.gs-merge-error');
+        if (!$error.length) {
+            $error = $('<p>', {class: 'gs-merge-error', role: 'alert'}).insertBefore($modal.find('.gs-merge-actions'));
+        }
+        $error.text(message).prop('hidden', false);
+    }
+
+    function clearMergeError() {
+        $('#gs-merge-modal .gs-merge-error').text('').prop('hidden', true);
+    }
 
     function closeMergeModal() {
+        if (mergeSubmitting) return;
+        clearMergeError();
         window.clearTimeout(mergeSearchTimer);
         mergeSearchTimer = null;
         if (mergeSearchRequest && mergeSearchRequest.readyState !== 4) {
@@ -2691,6 +2707,7 @@ $(document).on('click', '.gs-filter', function () {
     }
 
     function resetMergeModalToList() {
+        clearMergeError();
         const $modal = $('#gs-merge-modal');
         $modal.find('#gs-merge-title').text(cfg.mergeTitle || 'Merge Ticket');
         $modal.find('.gs-merge-intro').prop('hidden', false);
@@ -2775,6 +2792,7 @@ $(document).on('click', '.gs-filter', function () {
     }
 
     function showMergeDirection($candidate) {
+        clearMergeError();
         const $modal = $('#gs-merge-modal');
         const $results = $modal.find('.gs-merge-results');
         const currentId = parseInt($results.data('source-ticket') || 0, 10);
@@ -2825,7 +2843,7 @@ $(document).on('click', '.gs-filter', function () {
                 selectedSubject,
                 currentId,
                 currentNumber,
-                true
+                false
             )
         );
         $direction.append(
@@ -2836,7 +2854,7 @@ $(document).on('click', '.gs-filter', function () {
                 currentSubject,
                 selectedId,
                 selectedNumber,
-                false
+                true
             )
         );
         $('<p>', {class: 'gs-merge-final-summary'}).appendTo($direction);
@@ -2878,34 +2896,42 @@ $(document).on('click', '.gs-filter', function () {
     });
 
     $(document).on('click', '.gs-merge-confirm', function () {
+        if (mergeSubmitting) return;
         const $button = $(this);
-        const $direction = $('#gs-merge-modal input[name="gs-merge-direction"]:checked');
-        const sourceId = parseInt($direction.data('source-id') || 0, 10);
-        const destinationId = parseInt($direction.data('destination-id') || 0, 10);
+        const $modal = $('#gs-merge-modal');
+        const $direction = $modal.find('input[name="gs-merge-direction"]:checked');
+        const sourceId = parseInt($direction.attr('data-source-id') || 0, 10);
+        const destinationId = parseInt($direction.attr('data-destination-id') || 0, 10);
 
+        clearMergeError();
         if (!sourceId || !destinationId || sourceId === destinationId) {
-            notice(cfg.mergeDirectionRequired || 'Choose which ticket should remain as the main ticket.', false);
+            mergeError(cfg.mergeDirectionRequired || 'Choose which ticket should remain as the main ticket.');
             return;
         }
 
+        mergeSubmitting = true;
         setBusy($button, true);
+        $modal.find('.gs-merge-back, .gs-merge-cancel, input[name="gs-merge-direction"]').prop('disabled', true);
         ajax('guru_support_merge', {
             source: sourceId,
             destination: destinationId
         }).done(function (res) {
-            if (!res.success) {
-                notice((res.data && res.data.message) || 'Tickets could not be merged.', false);
+            if (!res || !res.success || !res.data || !res.data.destination) {
+                mergeError((res && res.data && res.data.message) || 'Tickets could not be merged. No changes were confirmed.');
                 return;
             }
 
+            mergeSubmitting = false;
             closeMergeModal();
             notice(res.data.message || 'Tickets merged.', true);
             updateMenuBadge(res.data.newCount);
             loadTab('tickets', {ticket: res.data.destination}, true, true, false, true);
-        }).fail(function () {
-            notice('Tickets could not be merged.', false);
+        }).fail(function (xhr) {
+            mergeError(requestErrorMessage(xhr, 'Tickets could not be merged. No changes were confirmed.'));
         }).always(function () {
+            mergeSubmitting = false;
             setBusy($button, false);
+            $modal.find('.gs-merge-back, .gs-merge-cancel, input[name="gs-merge-direction"]').prop('disabled', false);
         });
     });
 

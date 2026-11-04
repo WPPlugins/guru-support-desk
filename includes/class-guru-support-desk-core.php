@@ -1277,9 +1277,9 @@ final class Guru_Support_Desk_Core {
             wp_send_json_error(array('message' => __('You do not have permission to upload this image.', 'guru-support-desk')), 403);
         }
 
-        // phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Handler verifies the nonce above; native upload error code is cast and validated.
-        if (empty($_FILES['image']) || UPLOAD_ERR_OK !== (int) ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE)) {
-            $upload_error = (int) ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE);
+        // PHP provides a numeric upload status; sanitize it before using it to select an error message.
+        $upload_error = isset($_FILES['image']['error']) ? absint(wp_unslash($_FILES['image']['error'])) : UPLOAD_ERR_NO_FILE;
+        if (empty($_FILES['image']) || UPLOAD_ERR_OK !== $upload_error) {
             $upload_messages = array(
                 UPLOAD_ERR_INI_SIZE => __('The pasted image exceeds the server upload limit.', 'guru-support-desk'),
                 UPLOAD_ERR_FORM_SIZE => __('The pasted image exceeds the form upload limit.', 'guru-support-desk'),

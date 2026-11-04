@@ -1433,7 +1433,7 @@ final class Guru_Support_Desk_DB {
             return array();
         }
 
-        $where = array('id <> %d', 'trashed_at IS NULL', 'merged_into_ticket_id IS NULL');
+        $where = array('id <> %d', "status IN ('new','open','pending','awaiting_reply')", 'trashed_at IS NULL', 'merged_into_ticket_id IS NULL');
         $args = array((int) $source->id);
 
         if ((int) $source->customer_user_id && $source->customer_email) {
@@ -1510,6 +1510,10 @@ final class Guru_Support_Desk_DB {
         }
         if (!empty($source->merged_into_ticket_id) || !empty($destination->merged_into_ticket_id)) {
             return new WP_Error('already_merged', __('An already merged ticket cannot be used for this merge.', 'guru-support-desk'));
+        }
+        if (!in_array($source->status, array('new', 'open', 'pending', 'awaiting_reply'), true)
+            || !in_array($destination->status, array('new', 'open', 'pending', 'awaiting_reply'), true)) {
+            return new WP_Error('merge_requires_active', __('Both tickets must be active (not Closed) before merging.', 'guru-support-desk'));
         }
         if (!self::same_merge_customer($source, $destination)) {
             return new WP_Error('different_customer', __('Free ticket merging is limited to tickets from the same customer or email address.', 'guru-support-desk'));

@@ -448,3 +448,7 @@ vertical-align:middle;
 .gs-confirm-dialog textarea{min-height:90px}
 .gs-modal-dialog .gs-form-card input[type="text"],.gs-modal-dialog .gs-form-card input[type="email"],.gs-modal-dialog .gs-form-card select,.gs-modal-dialog .gs-form-card textarea{padding:8px 12px;box-sizing:border-box}
 .gs-modal-dialog .gs-form-card label{gap:8px;margin-bottom:16px}
+
+/* Keep hidden merge panels hidden even when their layout uses flex. */
+.gs-merge-direction[hidden],.gs-merge-results[hidden],.gs-merge-error[hidden]{display:none!important}
+.gs-merge-error{padding:9px 12px;margin:10px 0 0;color:#b32d2e;background:#fcf0f1;border-left:4px solid #d63638;font-size:13px}

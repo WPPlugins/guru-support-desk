@@ -187,7 +187,7 @@ final class Guru_Support_Desk_Admin {
             'unsavedStay' => __('Stay on Ticket', 'guru-support-desk'),
             'mergeTitle' => __('Merge Ticket', 'guru-support-desk'),
             'mergeSearchPlaceholder' => __('Search ticket number or subject', 'guru-support-desk'),
-            'mergeNoResults' => __('No eligible tickets found for this customer.', 'guru-support-desk'),
+            'mergeNoResults' => __('No open, unmerged main tickets found for this customer.', 'guru-support-desk'),
             'mergeConfirmLabel' => __('Merge Tickets', 'guru-support-desk'),
             'mergeDirectionTitle' => __('Which ticket should remain as the main ticket?', 'guru-support-desk'),
             /* translators: %s: Ticket number that will remain as the main ticket. */
@@ -1077,7 +1077,7 @@ final class Guru_Support_Desk_Admin {
         echo '<div id="gs-merge-modal" class="gs-confirm-modal gs-merge-modal" hidden aria-hidden="true">';
         echo '<div class="gs-confirm-dialog gs-merge-dialog" role="dialog" aria-modal="true" aria-labelledby="gs-merge-title">';
         echo '<h2 id="gs-merge-title">' . esc_html__('Merge Ticket', 'guru-support-desk') . '</h2>';
-        echo '<p class="gs-merge-intro">' . esc_html__('Choose another ticket from this same customer to merge this ticket into.', 'guru-support-desk') . '</p>';
+        echo '<p class="gs-merge-intro">' . esc_html__('Choose an open, unmerged main ticket from this customer. The currently open ticket will remain the main ticket by default.', 'guru-support-desk') . '</p>';
         echo '<input type="search" class="gs-merge-search" placeholder="' . esc_attr__('Search ticket number or subject', 'guru-support-desk') . '" autocomplete="off">';
         echo '<div class="gs-merge-results" data-source-ticket="' . (int) $ticket->id . '" data-source-number="' . esc_attr($ticket->ticket_number) . '" data-source-subject="' . esc_attr($ticket->subject) . '"></div>';
         echo '<div class="gs-merge-direction" hidden></div>';
@@ -3371,10 +3371,41 @@ final class Guru_Support_Desk_Admin {
         $source_id = absint($_POST['ticket'] ?? 0);
         $search = sanitize_text_field(wp_unslash($_POST['search'] ?? ''));
         $source = Guru_Support_Desk_DB::get_ticket($source_id);
+        if (!$source) {
+            Guru_Support_Desk_Log::warning('merge_source_unavailable', 'Merge candidates requested for a missing ticket.', array(
+                'ticket_id' => $source_id,
+                'reason' => 'not_found',
+                'actor_user_id' => get_current_user_id(),
+            ));
+        }
         $this->require_ticket_access($source);
 
-        if (!$source || $source->trashed_at || !empty($source->merged_into_ticket_id)) {
-            wp_send_json_error(array('message' => __('This ticket cannot be merged.', 'guru-support-desk')));
+        if ($source->trashed_at) {
+            Guru_Support_Desk_Log::warning('merge_source_ineligible', 'Merge candidates blocked: ticket is in Trash.', array(
+                'ticket_id' => $source_id,
+                'ticket_number' => (string) $source->ticket_number,
+                'reason' => 'trashed',
+                'actor_user_id' => get_current_user_id(),
+            ));
+            wp_send_json_error(array('message' => __('This ticket is in Trash. Restore it before merging.', 'guru-support-desk')));
+        }
+        if (!empty($source->merged_into_ticket_id)) {
+            $merged_into = Guru_Support_Desk_DB::get_ticket((int) $source->merged_into_ticket_id);
+            Guru_Support_Desk_Log::warning('merge_source_ineligible', 'Merge candidates blocked: ticket was already merged.', array(
+                'ticket_id' => $source_id,
+                'ticket_number' => (string) $source->ticket_number,
+                'reason' => 'already_merged',
+                'merged_into_ticket_id' => (int) $source->merged_into_ticket_id,
+                'actor_user_id' => get_current_user_id(),
+            ));
+            $message = $merged_into && $this->ticket_access_allowed($merged_into)
+                ? sprintf(
+                    /* translators: %s: Destination ticket number. */
+                    __('This ticket was already merged into %s.', 'guru-support-desk'),
+                    $merged_into->ticket_number
+                )
+                : __('This ticket was already merged into another ticket.', 'guru-support-desk');
+            wp_send_json_error(array('message' => $message));
         }
 
         $items = array();
@@ -3424,8 +3455,43 @@ final class Guru_Support_Desk_Admin {
         if (!$source || !$destination || $source_id === $destination_id) {
             wp_send_json_error(array('message' => __('Choose a valid destination ticket.', 'guru-support-desk')));
         }
-        if ($source->trashed_at || $destination->trashed_at || !empty($source->merged_into_ticket_id) || !empty($destination->merged_into_ticket_id)) {
-            wp_send_json_error(array('message' => __('Only active, unmerged tickets can be merged.', 'guru-support-desk')));
+        foreach (array('source' => $source, 'destination' => $destination) as $role => $ticket) {
+            if ($ticket->trashed_at || !empty($ticket->merged_into_ticket_id)) {
+                $reason = $ticket->trashed_at ? 'trashed' : 'already_merged';
+                Guru_Support_Desk_Log::warning('merge_ticket_ineligible', 'Ticket merge blocked by ticket state.', array(
+                    'source_ticket_id' => $source_id,
+                    'destination_ticket_id' => $destination_id,
+                    'blocked_ticket_id' => (int) $ticket->id,
+                    'role' => $role,
+                    'reason' => $reason,
+                    'merged_into_ticket_id' => (int) $ticket->merged_into_ticket_id,
+                    'actor_user_id' => get_current_user_id(),
+                ));
+                if ($reason === 'trashed') {
+                    wp_send_json_error(array('message' => sprintf(
+                        /* translators: %s: Source or destination. */
+                        __('The %s ticket is in Trash. Restore it before merging.', 'guru-support-desk'),
+                        $role
+                    )));
+                }
+                wp_send_json_error(array('message' => sprintf(
+                    /* translators: %s: Source or destination. */
+                    __('The %s ticket was already merged into another ticket.', 'guru-support-desk'),
+                    $role
+                )));
+            }
+        }
+        if (!in_array($source->status, array('new', 'open', 'pending', 'awaiting_reply'), true)
+            || !in_array($destination->status, array('new', 'open', 'pending', 'awaiting_reply'), true)) {
+            Guru_Support_Desk_Log::warning('merge_ticket_ineligible', 'Merge blocked: both tickets must be active.', array(
+                'source_ticket_id' => $source_id,
+                'destination_ticket_id' => $destination_id,
+                'source_status' => (string) $source->status,
+                'destination_status' => (string) $destination->status,
+                'reason' => 'not_open',
+                'actor_user_id' => get_current_user_id(),
+            ));
+            wp_send_json_error(array('message' => __('Both tickets must be active (not Closed) before merging.', 'guru-support-desk')));
         }
         if (!Guru_Support_Desk_DB::same_merge_customer($source, $destination)) {
             wp_send_json_error(array('message' => __('Free ticket merging is limited to tickets from the same customer or email address.', 'guru-support-desk')));

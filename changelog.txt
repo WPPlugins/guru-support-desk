@@ -1,3 +1,17 @@
+= 2.8 =
+* Sanitize the inline image upload error code before status validation to satisfy WordPress Plugin Check.
+* Fixed merge eligibility for New, Open, Pending, and Awaiting Reply tickets, all of which are active tickets. Closed, trashed, and already merged tickets remain excluded.
+* Show merge request failures inside the merge dialog with the server-provided error, not behind the modal.
+* Close merge dialog and load the destination only after a confirmed successful AJAX response.
+* Prevent duplicate submissions while merge is processing; restore controls after failure.
+* Ensure the direction panel respects its hidden state.
+* Show only active, unmerged base tickets as merge candidates; closed, trashed and previously merged tickets are excluded.
+* Default to keeping the currently open ticket as the main ticket, with an explicit choice to reverse direction.
+* Validate both ticket statuses again on merge submission so stale selections cannot bypass eligibility.
+* Explain when a merge is blocked because the source ticket is in Trash or already merged, including the destination ticket number when accessible.
+* Record missing source tickets and blocked merge attempts with ticket IDs and reason codes in Download Debug from Activity.
+* Keep ticket access checks and existing merge eligibility rules unchanged.
+
 = 2.7 =
 * Correct clipboard image filenames to match the uploaded image format in staff and customer ticket editors.
 * Show actual upload errors, including server limits, permission blocks, and file storage failures, instead of generic image upload errors.
