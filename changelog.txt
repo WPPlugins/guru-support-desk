@@ -1,3 +1,8 @@
+= 2.9 =
+* Repair existing-ticket ZIP recovery: rescan previously skipped inbound messages and use exact Message-ID lookup in the configured inbox when historical IMAP UID references are missing or stale. Log recovery batch totals.
+* Allow ZIP attachments across agent/customer uploads and inbound email, with private storage and download-only delivery.
+* Automatically restore ZIP attachments from original IMAP messages for existing active tickets in bounded batches. Missing mailbox originals cannot be restored.
+
 = 2.8 =
 * Sanitize the inline image upload error code before status validation to satisfy WordPress Plugin Check.
 * Fixed merge eligibility for New, Open, Pending, and Awaiting Reply tickets, all of which are active tickets. Closed, trashed, and already merged tickets remain excluded.
@@ -76,7 +81,7 @@ Guru Support Desk Changelog
 = 1.0 =
 * Displays the linked WordPress user's Website on ticket Customer cards and beneath the email address in the backend Customers table.
 
-* Uses a strict safe attachment allowlist for private uploads and legacy migration; executable, script, SVG, ZIP, and archive files are not stored.
+* Uses a strict safe attachment allowlist for private uploads and legacy migration; executable, script, SVG, and archive files were not stored (ZIP support added in 2.9).
 
 * Moves private attachment, inline-image, and diagnostic log storage to the site uploads directory resolved by wp_upload_dir(), under uploads/guru-support-desk/private.
 * Moves the top-level Guru Support Desk admin menu below the core WordPress menu area.

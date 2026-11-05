@@ -236,6 +236,9 @@ final class Guru_Support_Desk_Mail {
             } else {
                 $processed = (int) $result;
             }
+            if (!is_wp_error($result)) {
+                self::recover_open_ticket_zip_attachments();
+            }
             self::retry_pending_cleanup();
             self::retry_missing_auto_replies();
         } catch (Throwable $e) {
@@ -582,6 +585,180 @@ final class Guru_Support_Desk_Mail {
         }
 
         return $processed;
+    }
+
+    /**
+     * Restore ZIP attachments rejected by older releases for active tickets.
+     * Version 2 restarts the initial scan because version 1 skipped messages
+     * without valid, unchanged IMAP UID references and permanently advanced.
+     * Message-ID matches are verified against the real IMAP header before use.
+     */
+    private static function recover_open_ticket_zip_attachments() {
+        global $wpdb;
+
+        $version = (int) get_option('guru_support_zip_recovery_version', 0);
+        if ($version >= 2) {
+            return;
+        }
+        if ($version < 2 && !get_option('guru_support_zip_recovery_v2_started', false)) {
+            update_option('guru_support_zip_recovery_cursor', 0, false);
+            update_option('guru_support_zip_recovery_v2_started', 1, false);
+        }
+
+        $cursor = (int) get_option('guru_support_zip_recovery_cursor', 0);
+        $messages = $wpdb->get_results($wpdb->prepare(
+            "SELECT m.id, m.ticket_id, m.message_id, m.imap_uid, m.imap_uidvalidity, m.imap_folder
+             FROM %i m INNER JOIN %i t ON t.id = m.ticket_id
+             WHERE m.id > %d AND m.direction = 'inbound'
+               AND t.status IN ('new','open','pending','awaiting_reply')
+               AND t.trashed_at IS NULL AND t.merged_into_ticket_id IS NULL
+               AND m.message_id IS NOT NULL AND m.message_id <> ''
+             ORDER BY m.id ASC LIMIT 10",
+            Guru_Support_Desk_DB::messages_table(),
+            Guru_Support_Desk_DB::tickets_table(),
+            $cursor
+        ));
+
+        if (!$messages) {
+            update_option('guru_support_zip_recovery_version', 2, false);
+            delete_option('guru_support_zip_recovery_v2_started');
+            Guru_Support_Desk_Log::info('zip_recovery_complete', __('Open-ticket ZIP recovery scan finished.', 'guru-support-desk'));
+            return;
+        }
+
+        $stream = self::connect_imap();
+        if (is_wp_error($stream)) {
+            Guru_Support_Desk_Log::warning('zip_recovery_unavailable', $stream->get_error_message());
+            return;
+        }
+
+        $default_folder = trim((string) self::opt('imap_folder', 'INBOX')) ?: 'INBOX';
+        $current_folder = $default_folder;
+        $current_validity = 0;
+        $recovered = 0;
+        $missing = 0;
+        try {
+            $status = @imap_status($stream, self::mailbox_string($default_folder), SA_UIDVALIDITY);
+            $current_validity = $status && isset($status->uidvalidity) ? (int) $status->uidvalidity : 0;
+
+            foreach ($messages as $message) {
+                $cursor = (int) $message->id;
+                $wanted = self::normalize_message_id($message->message_id);
+                if (!$wanted) {
+                    continue;
+                }
+
+                // First try the original UID only when its UIDVALIDITY still matches.
+                $msgno = 0;
+                $original_folder = trim((string) $message->imap_folder);
+                if ($original_folder && (int) $message->imap_uid > 0 && (int) $message->imap_uidvalidity > 0) {
+                    if ($current_folder !== $original_folder) {
+                        $current_folder = $original_folder;
+                        $current_validity = 0;
+                        if (@imap_reopen($stream, self::mailbox_string($original_folder))) {
+                            $status = @imap_status($stream, self::mailbox_string($original_folder), SA_UIDVALIDITY);
+                            $current_validity = $status && isset($status->uidvalidity) ? (int) $status->uidvalidity : 0;
+                        }
+                    }
+                    if ($current_validity === (int) $message->imap_uidvalidity) {
+                        $candidate = (int) @imap_msgno($stream, (int) $message->imap_uid);
+                        if ($candidate) {
+                            $header = @imap_headerinfo($stream, $candidate);
+                            if ($header && $wanted === self::normalize_message_id($header->message_id ?? '')) {
+                                $msgno = $candidate;
+                            }
+                        }
+                    }
+                }
+
+                // Older tickets often have no UID reference; search the current
+                // support inbox by Message-ID and require an exact header match.
+                if (!$msgno) {
+                    if ($current_folder !== $default_folder) {
+                        $current_folder = $default_folder;
+                        $current_validity = 0;
+                        if (@imap_reopen($stream, self::mailbox_string($default_folder))) {
+                            $status = @imap_status($stream, self::mailbox_string($default_folder), SA_UIDVALIDITY);
+                            $current_validity = $status && isset($status->uidvalidity) ? (int) $status->uidvalidity : 0;
+                        }
+                    }
+                    $query = 'HEADER Message-ID "' . addcslashes($wanted, '\\"') . '"';
+                    $uids = @imap_search($stream, $query, SE_UID);
+                    foreach (is_array($uids) ? $uids : array() as $uid) {
+                        $candidate = (int) @imap_msgno($stream, (int) $uid);
+                        if (!$candidate) {
+                            continue;
+                        }
+                        $header = @imap_headerinfo($stream, $candidate);
+                        if ($header && $wanted === self::normalize_message_id($header->message_id ?? '')) {
+                            $msgno = $candidate;
+                            break;
+                        }
+                    }
+                }
+                if (!$msgno) {
+                    ++$missing;
+                    continue;
+                }
+
+                $structure = @imap_fetchstructure($stream, $msgno);
+                if (!$structure || !self::mime_structure_has_zip($structure)) {
+                    continue;
+                }
+                $parsed = self::parse_imap_body($stream, $msgno);
+                if (is_wp_error($parsed)) {
+                    Guru_Support_Desk_Log::warning('zip_recovery_parse_failed', $parsed->get_error_message(), array('message_row_id' => (int) $message->id));
+                    continue;
+                }
+
+                $stored_attachments = Guru_Support_Desk_DB::get_attachments((int) $message->id);
+                foreach ($parsed['attachments'] as $attachment) {
+                    $name = sanitize_file_name((string) $attachment['name']);
+                    if ('zip' !== strtolower((string) pathinfo($name, PATHINFO_EXTENSION))) {
+                        continue;
+                    }
+                    $contents = (string) $attachment['contents'];
+                    $exists = false;
+                    foreach ($stored_attachments as $stored) {
+                        if (strcasecmp((string) $stored->original_name, $name) !== 0 || (int) $stored->file_size !== strlen($contents)) {
+                            continue;
+                        }
+                        $path = Guru_Support_Desk_Core::attachment_file_path($stored, true);
+                        if ($path && is_file($path) && hash_file('sha256', $path) === hash('sha256', $contents)) {
+                            $exists = true;
+                            break;
+                        }
+                    }
+                    if ($exists) {
+                        continue;
+                    }
+                    $result = Guru_Support_Desk_Core::store_attachment((int) $message->ticket_id, (int) $message->id, $name, $contents);
+                    if (is_wp_error($result)) {
+                        Guru_Support_Desk_Log::warning('zip_recovery_attachment_failed', $result->get_error_message(), array('ticket_id' => (int) $message->ticket_id, 'message_row_id' => (int) $message->id));
+                    } else {
+                        ++$recovered;
+                    }
+                }
+            }
+            update_option('guru_support_zip_recovery_cursor', $cursor, false);
+            Guru_Support_Desk_Log::info('zip_recovery_batch', __('Open-ticket ZIP attachment recovery batch processed.', 'guru-support-desk'), array('last_message_row_id' => $cursor, 'restored' => $recovered, 'original_messages_not_found' => $missing));
+        } finally {
+            @imap_close($stream);
+        }
+    }
+
+    private static function mime_structure_has_zip($structure) {
+        $params = self::mime_part_parameters($structure);
+        $name = (string) ($params['filename'] ?? ($params['name'] ?? ''));
+        if ('zip' === strtolower((string) pathinfo($name, PATHINFO_EXTENSION))) {
+            return true;
+        }
+        foreach (($structure->parts ?? array()) as $part) {
+            if (self::mime_structure_has_zip($part)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static function mail_batch_size() {

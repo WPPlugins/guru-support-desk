@@ -954,6 +954,7 @@ final class Guru_Support_Desk_Core {
             'gif' => 'image/gif',
             'webp' => 'image/webp',
             'pdf' => 'application/pdf',
+            'zip' => 'application/zip',
             'txt' => 'text/plain',
             'csv' => 'text/csv',
             'rtf' => 'application/rtf',
@@ -974,8 +975,20 @@ final class Guru_Support_Desk_Core {
         if (!$type || !in_array($type, $allowed, true)) {
             return new WP_Error(
                 'attachment_type',
-                __('That file type is not allowed. Use an image, PDF, TXT, CSV, RTF, ICS, DOCX, XLSX, or PPTX file.', 'guru-support-desk')
+                __('That file type is not allowed. Use an image, PDF, ZIP, TXT, CSV, RTF, ICS, DOCX, XLSX, or PPTX file.', 'guru-support-desk')
             );
+        }
+
+        // Reject files renamed to .zip that do not have a ZIP container signature.
+        if ('application/zip' === $type && $tmp_path && is_file($tmp_path)) {
+            $handle = @fopen($tmp_path, 'rb');
+            $signature = $handle ? fread($handle, 4) : '';
+            if ($handle) {
+                fclose($handle);
+            }
+            if (!in_array($signature, array("PK\x03\x04", "PK\x05\x06", "PK\x07\x08"), true)) {
+                return new WP_Error('attachment_type', __('That file is not a valid ZIP archive.', 'guru-support-desk'));
+            }
         }
 
         return $type;

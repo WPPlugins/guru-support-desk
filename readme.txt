@@ -4,7 +4,7 @@ Tags: support, helpdesk, ticket system, customer support, woocommerce
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.8
+Stable tag: 2.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -163,7 +163,7 @@ Yes. On agent and customer ticket views, click a JPG, PNG, GIF, or WebP attachme
 
 = What attachment file types are accepted? =
 
-Guru Support Desk accepts JPEG, PNG, GIF, WebP, PDF, TXT, CSV, RTF, ICS, DOCX, XLSX, and PPTX attachments. Executable files, scripts, SVG files, ZIP files, and other archive formats are not accepted or copied into private uploads storage.
+Guru Support Desk accepts JPEG, PNG, GIF, WebP, PDF, ZIP, TXT, CSV, RTF, ICS, DOCX, XLSX, and PPTX attachments. Executable files, scripts, SVG files, and other archive formats are not accepted or copied into private uploads storage.
 
 = Can I rename a ticket without losing replies? =
 
@@ -283,6 +283,10 @@ Initial public release of Guru Support Desk.
 Discover more WordPress plugins from [Guru Plugins](https://plugins.guru-is.com).
 
 == Changelog ==
+
+= 2.9 (November 5, 2026) =
+* Allow ZIP attachments in inbound email, customer uploads and agent uploads, preserving private attachment storage and authenticated downloads.
+* Recover previously rejected ZIP attachments for active tickets, in batches, when originals remain available on the configured IMAP mailbox. Version 2.9 recovery also checks exact original Message-ID when stored IMAP references are absent or stale.
 
 = 2.8 (November 4, 2026) =
 * Sanitized PHP upload error metadata before reading its status, resolving the WordPress Plugin Check warning for inline image uploads without changing upload behavior.
