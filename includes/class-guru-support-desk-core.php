@@ -981,11 +981,8 @@ final class Guru_Support_Desk_Core {
 
         // Reject files renamed to .zip that do not have a ZIP container signature.
         if ('application/zip' === $type && $tmp_path && is_file($tmp_path)) {
-            $handle = @fopen($tmp_path, 'rb');
-            $signature = $handle ? fread($handle, 4) : '';
-            if ($handle) {
-                fclose($handle);
-            }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Read only four bytes from the local file. WP_Filesystem reads the entire attachment.
+            $signature = @file_get_contents($tmp_path, false, null, 0, 4);
             if (!in_array($signature, array("PK\x03\x04", "PK\x05\x06", "PK\x07\x08"), true)) {
                 return new WP_Error('attachment_type', __('That file is not a valid ZIP archive.', 'guru-support-desk'));
             }

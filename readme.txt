@@ -4,7 +4,7 @@ Tags: support, helpdesk, ticket system, customer support, woocommerce
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.9
+Stable tag: 3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -283,6 +283,13 @@ Initial public release of Guru Support Desk.
 Discover more WordPress plugins from [Guru Plugins](https://plugins.guru-is.com).
 
 == Changelog ==
+
+= 3.0 (December 2, 2026) =
+* Scroll to the latest customer or agent reply when opening a ticket in the WordPress admin, agent desk, or customer portal.
+* Separate Send Reply and its status selector from the compact secondary actions, and label the close options Close & Notify and Close Without Email.
+* Show reply errors next to the composer and show successful sends in the ticket queue.
+* Restore the agent's prior queue, search, filters, and page when returning from a ticket.
+* Address WordPress Plugin Check findings for ZIP attachment validation and ZIP recovery database queries. A failed recovery query now leaves the scan available to retry.
 
 = 2.9 (November 5, 2026) =
 * Allow ZIP attachments in inbound email, customer uploads and agent uploads, preserving private attachment storage and authenticated downloads.

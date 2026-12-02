@@ -594,8 +594,6 @@ final class Guru_Support_Desk_Mail {
      * Message-ID matches are verified against the real IMAP header before use.
      */
     private static function recover_open_ticket_zip_attachments() {
-        global $wpdb;
-
         $version = (int) get_option('guru_support_zip_recovery_version', 0);
         if ($version >= 2) {
             return;
@@ -606,18 +604,12 @@ final class Guru_Support_Desk_Mail {
         }
 
         $cursor = (int) get_option('guru_support_zip_recovery_cursor', 0);
-        $messages = $wpdb->get_results($wpdb->prepare(
-            "SELECT m.id, m.ticket_id, m.message_id, m.imap_uid, m.imap_uidvalidity, m.imap_folder
-             FROM %i m INNER JOIN %i t ON t.id = m.ticket_id
-             WHERE m.id > %d AND m.direction = 'inbound'
-               AND t.status IN ('new','open','pending','awaiting_reply')
-               AND t.trashed_at IS NULL AND t.merged_into_ticket_id IS NULL
-               AND m.message_id IS NOT NULL AND m.message_id <> ''
-             ORDER BY m.id ASC LIMIT 10",
-            Guru_Support_Desk_DB::messages_table(),
-            Guru_Support_Desk_DB::tickets_table(),
-            $cursor
-        ));
+        $messages = Guru_Support_Desk_DB::get_zip_recovery_batch($cursor);
+
+        if (null === $messages) {
+            Guru_Support_Desk_Log::warning('zip_recovery_query_failed', __('Could not load the ZIP recovery batch. The scan will retry on the next mail check.', 'guru-support-desk'));
+            return;
+        }
 
         if (!$messages) {
             update_option('guru_support_zip_recovery_version', 2, false);

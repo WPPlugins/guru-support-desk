@@ -176,8 +176,8 @@ final class Guru_Support_Desk_Admin {
             'confirmClose' => __('Close this ticket without sending a reply? The customer will only be emailed that the ticket was closed.', 'guru-support-desk'),
             'confirmCloseNoReply' => __('Close this ticket without sending a reply or closure email to the customer?', 'guru-support-desk'),
             'confirmTitle' => __('Please Confirm', 'guru-support-desk'),
-            'confirmCloseLabel' => __('Close Ticket', 'guru-support-desk'),
-            'confirmCloseNoReplyLabel' => __('Close / No Reply', 'guru-support-desk'),
+            'confirmCloseLabel' => __('Close & Notify', 'guru-support-desk'),
+            'confirmCloseNoReplyLabel' => __('Close Without Email', 'guru-support-desk'),
             'confirmTrashLabel' => __('Move to Trash', 'guru-support-desk'),
             'confirmDeleteLabel' => __('Delete Permanently', 'guru-support-desk'),
             'unsavedTitle' => __('Unsaved Changes', 'guru-support-desk'),
@@ -277,7 +277,7 @@ final class Guru_Support_Desk_Admin {
         ob_start();
 
         echo '<div class="guru-support-portal guru-support-agent-desk">';
-        echo '<div id="gs-notice" class="gs-front-notice gs-notice" hidden></div>';
+        echo '<div id="gs-notice" class="gs-front-notice gs-notice" role="status" hidden></div>';
         echo '<div id="gs-auto-refresh-modal" class="gs-auto-refresh-modal" hidden aria-hidden="true">';
         echo '<div class="gs-auto-refresh-dialog" role="dialog" aria-modal="true" aria-labelledby="gs-auto-refresh-title">';
         echo '<span class="spinner is-active" aria-hidden="true"></span>';
@@ -356,7 +356,7 @@ final class Guru_Support_Desk_Admin {
         }
         echo '</nav>';
 
-        echo '<div id="gs-notice" class="gs-notice" hidden></div>';
+        echo '<div id="gs-notice" class="gs-notice" role="status" hidden></div>';
         echo '<div id="gs-auto-refresh-modal" class="gs-auto-refresh-modal" hidden aria-hidden="true">';
         echo '<div class="gs-auto-refresh-dialog" role="dialog" aria-modal="true" aria-labelledby="gs-auto-refresh-title">';
         echo '<span class="spinner is-active" aria-hidden="true"></span>';
@@ -576,7 +576,7 @@ final class Guru_Support_Desk_Admin {
         if (!in_array($filter, $allowed_filters, true)) {
             $filter = 'working';
         }
-        $search = !empty($args['search']) ? sanitize_text_field($args['search']) : '';
+        $search = isset($args['search']) ? sanitize_text_field($args['search']) : '';
         $page = !empty($args['paged']) ? max(1, (int) $args['paged']) : 1;
         $queue_status = !empty($args['queue_status']) ? sanitize_key($args['queue_status']) : '';
         $priority = !empty($args['priority']) ? sanitize_key($args['priority']) : '';
@@ -760,7 +760,7 @@ final class Guru_Support_Desk_Admin {
         }
 
         $table_classes = $this->frontend_agent ? 'gs-ticket-table' : 'widefat fixed striped gs-ticket-table';
-        echo '<div class="gs-table-wrap"><table class="' . esc_attr($table_classes) . '" data-filter="' . esc_attr($filter) . '" data-page="' . (int) $page . '"><thead><tr>';
+        echo '<div class="gs-table-wrap"><table class="' . esc_attr($table_classes) . '" data-filter="' . esc_attr($filter) . '" data-search="' . esc_attr($search) . '" data-page="' . (int) $page . '"><thead><tr>';
         if ($show_select) {
             echo '<th class="gs-select-col"><label><span>' . esc_html__('Select', 'guru-support-desk') . '</span><input type="checkbox" class="gs-ticket-select-all" aria-label="' . esc_attr__('Select all tickets on this page', 'guru-support-desk') . '"' . (!$result['items'] ? ' disabled' : '') . '></label></th>';
         }
@@ -907,7 +907,7 @@ final class Guru_Support_Desk_Admin {
         }
 
         if ($ticket->trashed_at) {
-            echo '<div class="gs-section-head"><div><button type="button" class="button-link gs-back-tickets">&larr; ' . esc_html__('Back to Trash', 'guru-support-desk') . '</button>';
+            echo '<div class="gs-section-head"><div><button type="button" class="button-link gs-back-tickets" data-filter="trash">&larr; ' . esc_html__('Back to Trash', 'guru-support-desk') . '</button>';
             echo '<h2>' . esc_html($ticket->ticket_number . ' - ' . $ticket->subject) . '</h2></div></div>';
             echo '<div class="gs-card"><p>' . esc_html__('This ticket is in the Trash.', 'guru-support-desk') . '</p>';
             echo '<button type="button" class="button button-primary gs-restore-ticket" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Restore', 'guru-support-desk') . '</button> ';
@@ -1042,11 +1042,13 @@ final class Guru_Support_Desk_Admin {
             echo '<option value="' . esc_attr($priority_key) . '"' . selected($ticket_priority, $priority_key, false) . '>' . esc_html($priority_label) . '</option>';
         }
         echo '</select></div>';
+        echo '<div class="gs-notice gs-front-notice gs-composer-notice" role="status" hidden></div>';
         echo '<div class="gs-reply-actions gs-composer-actions">';
         echo '<button type="button" class="button gs-priority-save" data-ticket="' . (int) $ticket->id . '" hidden>' . esc_html__('Save', 'guru-support-desk') . '</button>';
         if ('closed' === $ticket->status) {
             echo '<button type="button" class="button gs-reopen-ticket" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Reopen', 'guru-support-desk') . '</button>';
         }
+        echo '<span class="gs-composer-primary-actions">';
         echo '<button type="button" class="button button-primary gs-composer-submit" data-ticket="' . (int) $ticket->id . '" data-reply-label="' . esc_attr__('Send Reply', 'guru-support-desk') . '" data-note-label="' . esc_attr__('Save', 'guru-support-desk') . '">' . esc_html__('Send Reply', 'guru-support-desk') . '</button>';
         echo '<span class="gs-composer-status-text">' . esc_html__('and set status as', 'guru-support-desk') . '</span>';
         echo '<label class="screen-reader-text" for="gs-composer-status">' . esc_html__('Ticket status after action', 'guru-support-desk') . '</label>';
@@ -1054,11 +1056,11 @@ final class Guru_Support_Desk_Admin {
         foreach (array('awaiting_reply', 'open', 'pending') as $status) {
             echo '<option value="' . esc_attr($status) . '"' . selected('awaiting_reply', $status, false) . '>' . esc_html(Guru_Support_Desk_Core::status_label($status)) . '</option>';
         }
-        echo '</select>';
+        echo '</select></span>';
         echo '<span class="gs-reply-close-actions">';
         echo '<button type="button" class="button gs-send-reply-close" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Send Reply & Close', 'guru-support-desk') . '</button>';
-        echo '<button type="button" class="button gs-close-ticket" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Close', 'guru-support-desk') . '</button>';
-        echo '<button type="button" class="button gs-close-no-reply" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Close / No Reply', 'guru-support-desk') . '</button>';
+        echo '<button type="button" class="button gs-close-ticket" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Close & Notify', 'guru-support-desk') . '</button>';
+        echo '<button type="button" class="button gs-close-no-reply" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Close Without Email', 'guru-support-desk') . '</button>';
         echo '<button type="button" class="button gs-merge-ticket" data-ticket="' . (int) $ticket->id . '" data-ticket-number="' . esc_attr($ticket->ticket_number) . '">' . esc_html__('Merge', 'guru-support-desk') . '</button>';
         echo '<button type="button" class="button gs-forward-ticket" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Forward', 'guru-support-desk') . '</button>';
         echo '<button type="button" class="button gs-trash-ticket" data-ticket="' . (int) $ticket->id . '">' . esc_html__('Trash', 'guru-support-desk') . '</button>';
@@ -2962,13 +2964,16 @@ final class Guru_Support_Desk_Admin {
                 (string) $ticket->status
             );
         }
-        $this->audit_ticket_event(
-            $close_after_send ? 'reply_sent_closed' : 'reply_sent',
-            $ticket,
-            $close_after_send ? __('Reply sent and ticket closed.', 'guru-support-desk') : __('Reply sent.', 'guru-support-desk')
-        );
+        $closed_after_reply = $close_after_send && 'closed' === $ticket->status;
+        $message = __('Reply sent.', 'guru-support-desk');
+        if ($close_after_send) {
+            $message = $closed_after_reply
+                ? __('Reply sent and ticket closed.', 'guru-support-desk')
+                : __('Reply sent, but the ticket could not be closed.', 'guru-support-desk');
+        }
+        $this->audit_ticket_event($closed_after_reply ? 'reply_sent_closed' : 'reply_sent', $ticket, $message);
         wp_send_json_success(array(
-            'message' => $close_after_send ? __('Reply sent and ticket closed.', 'guru-support-desk') : __('Reply sent.', 'guru-support-desk'),
+            'message' => $message,
             'html' => ob_get_clean(),
             'newCount' => $this->response_new_count(),
             'status' => Guru_Support_Desk_Core::status_label($ticket->status),

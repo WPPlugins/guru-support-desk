@@ -1,3 +1,10 @@
+= 3.0 =
+* Scroll to the latest customer or agent reply when opening a ticket in the WordPress admin, agent desk, or customer portal.
+* Separate Send Reply and its status selector from the compact secondary actions, and label the close options Close & Notify and Close Without Email.
+* Show reply errors next to the composer and show successful sends in the ticket queue.
+* Restore the agent's prior queue, search, filters, and page when returning from a ticket.
+* Address WordPress Plugin Check findings for ZIP attachment validation and ZIP recovery database queries. A failed recovery query now leaves the scan available to retry.
+
 = 2.9 =
 * Repair existing-ticket ZIP recovery: rescan previously skipped inbound messages and use exact Message-ID lookup in the configured inbox when historical IMAP UID references are missing or stale. Log recovery batch totals.
 * Allow ZIP attachments across agent/customer uploads and inbound email, with private storage and download-only delivery.

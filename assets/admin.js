@@ -5,13 +5,16 @@
     const $content = $('#gs-content');
     const $notice = $('#gs-notice');
     let currentDeskUrl = window.location.href;
+    let currentDeskState = history.state;
+    let noticeTimer;
 
     function notice(message, ok) {
         $notice.removeClass('is-error is-success')
             .addClass(ok ? 'is-success' : 'is-error')
             .text(message)
             .prop('hidden', false);
-        window.setTimeout(function () {
+        window.clearTimeout(noticeTimer);
+        noticeTimer = window.setTimeout(function () {
             $notice.prop('hidden', true);
         }, 5000);
     }
@@ -236,20 +239,42 @@
         $('.gs-health-current-time').text(label);
     }
 
-    function ticketListArgs() {
-        const params = new URLSearchParams(window.location.search);
-        const $search = $('.gs-ticket-search input[type="search"]');
-        const $currentPage = $('.gs-page[aria-current="page"]');
+    function renderedQueueArgs() {
+        const table = $content.find('.gs-ticket-results .gs-ticket-table')[0];
+        if (!table) {
+            return null;
+        }
 
+        const $filters = $content.find('.gs-working-filters');
         return {
-            filter: $('.gs-filter.is-active').data('filter') || params.get('filter') || 'working',
-            search: $search.length ? ($search.val() || '') : (params.get('search') || ''),
-            paged: $currentPage.length ? ($currentPage.data('page') || 1) : (params.get('paged') || 1),
-            queue_status: $('.gs-working-filters [name="queue_status"]').val() || params.get('queue_status') || '',
-            priority: $('.gs-working-filters [name="priority"]').val() || params.get('priority') || '',
-            date_from: $('.gs-working-filters [name="date_from"]').val() || params.get('date_from') || '',
-            date_to: $('.gs-working-filters [name="date_to"]').val() || params.get('date_to') || ''
+            filter: table.dataset.filter,
+            search: table.dataset.search || '',
+            paged: Number(table.dataset.page) || 1,
+            queue_status: $filters.find('[name="queue_status"] option[selected]').val() || '',
+            priority: $filters.find('[name="priority"] option[selected]').val() || '',
+            date_from: $filters.find('[name="date_from"]').attr('value') || '',
+            date_to: $filters.find('[name="date_to"]').attr('value') || ''
         };
+    }
+
+    function ticketReturnQueue() {
+        return history.state && history.state.returnQueue;
+    }
+
+    function scrollToLatestReply() {
+        const message = $content.find('.gs-thread > .gs-message-agent, .gs-thread > .gs-message-customer').last()[0];
+        if (!message) {
+            return false;
+        }
+
+        window.requestAnimationFrame(function () {
+            if (message.isConnected) {
+                const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                $('html, body').stop(true);
+                message.scrollIntoView({block: 'start', behavior: reducedMotion ? 'instant' : 'smooth'});
+            }
+        });
+        return true;
     }
 
     function selectedTicketIds() {
@@ -287,7 +312,7 @@
     }
 
     function reloadBulkTickets(filter, firstPage) {
-        const args = ticketListArgs();
+        const args = renderedQueueArgs() || {};
         args.filter = filter;
         if (firstPage) {
             args.paged = 1;
@@ -371,7 +396,7 @@
             updateMenuBadge(data.newCount);
 
             if (refreshTickets && ran && ticketListCanRefresh()) {
-                loadTab('tickets', ticketListArgs(), false, false, true);
+                loadTab('tickets', renderedQueueArgs() || {}, false, false, true);
             }
 
             const overdue = mailPolling && nextMailCheck && Date.now() >= (refreshTarget(nextMailCheck) * 1000);
@@ -1007,18 +1032,7 @@
     }
 
     function composerNotice(message, ok) {
-        if (parseInt(cfg.frontendAgent || 0, 10) !== 1) {
-            notice(message, ok);
-            return;
-        }
-
-        const $card = $('.gs-reply-card');
-        let $local = $card.find('.gs-composer-notice');
-
-        if (!$local.length) {
-            $local = $('<div class="gs-front-notice gs-composer-notice" role="status" aria-live="polite"></div>')
-                .insertBefore($card.find('.gs-composer-actions'));
-        }
+        const $local = $content.find('.gs-composer-notice');
 
         if (!message) {
             $local.prop('hidden', true).text('');
@@ -1331,7 +1345,7 @@
         }
     }
 
-    function updateUrl(params) {
+    function updateUrl(params, returnQueue, replace) {
         const url = new URL(cfg.pageUrl, window.location.origin);
         Object.keys(params || {}).forEach(function (key) {
             const value = params[key];
@@ -1339,8 +1353,14 @@
                 url.searchParams.set(key, value);
             }
         });
-        history.pushState(params, '', url.toString());
+        const state = returnQueue ? $.extend({}, params, {returnQueue: returnQueue}) : params;
+        if (replace) {
+            history.replaceState(state, '', url.toString());
+        } else {
+            history.pushState(state, '', url.toString());
+        }
         currentDeskUrl = url.toString();
+        currentDeskState = state;
     }
 
     function tabErrorMessage(tab, xhr, data) {
@@ -1439,7 +1459,7 @@
         });
     }
 
-    function loadTab(tab, args, push, scrollTop, autoRefresh, bypassUnsaved) {
+    function loadTab(tab, args, push, scrollTop, autoRefresh, bypassUnsaved, successMessage) {
         args = args || {};
 
         if (!bypassUnsaved && composerHasUnsavedChanges()) {
@@ -1449,10 +1469,14 @@
                 if (input) {
                     input.value = '';
                 }
-                loadTab(tab, args, push, scrollTop, autoRefresh, true);
+                loadTab(tab, args, push, scrollTop, autoRefresh, true, successMessage);
             });
             return;
         }
+
+        const openingTicket = tab === 'tickets' && Number(args.ticket) > 0;
+        const returnQueue = openingTicket ? renderedQueueArgs() || ticketReturnQueue() : null;
+        const previousTicket = Number($content.find('.gs-ticket-subject-wrap').attr('data-ticket'));
 
         if (autoRefresh) {
             showAutoRefreshModal();
@@ -1486,14 +1510,23 @@
             }
 
             if (push !== false) {
-                updateUrl($.extend({tab: tab}, args));
+                updateUrl($.extend({tab: tab}, args), returnQueue);
             }
             if (tab === 'settings') {
                 updateButtonPreview();
             }
-            if (scrollTop) {
-                const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                const contentTop = $content.length ? Math.max(0, $content.offset().top) : 0;
+            if (successMessage) {
+                notice(successMessage, true);
+            }
+            const $thread = openingTicket ? $content.find('.gs-thread') : $();
+            if ($thread.length && !autoRefresh && previousTicket !== Number(args.ticket) && scrollToLatestReply()) {
+                return;
+            }
+            if (scrollTop && !($thread.length && previousTicket === Number(args.ticket))) {
+                const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                const $target = successMessage ? $notice : $content;
+                const toolbarHeight = $('#wpadminbar').outerHeight() || 0;
+                const contentTop = $target.length ? Math.max(0, $target.offset().top - toolbarHeight) : 0;
                 $('html, body').stop(true).animate({scrollTop: contentTop}, reducedMotion ? 0 : 350);
             }
         }).fail(function (xhr) {
@@ -1529,7 +1562,10 @@
     function queueTicketTableSearch(term, immediate, pushUrl) {
         term = $.trim(term || '');
         const generation = ++ticketTableSearchGeneration;
-        const filter = $content.find('.gs-filter.is-active').data('filter') || 'working';
+        const results = $content.find('.gs-ticket-results')[0];
+        if (!results) {
+            return;
+        }
 
         window.clearTimeout(ticketTableSearchTimer);
         if (ticketTableSearchRequest && ticketTableSearchRequest.readyState !== 4) {
@@ -1539,23 +1575,18 @@
         setTicketTableSearchLoading(true);
 
         const run = function () {
-            if (generation !== ticketTableSearchGeneration) {
+            if (generation !== ticketTableSearchGeneration || !results.isConnected) {
                 return;
             }
 
-            const listArgs = ticketListArgs();
-            ticketTableSearchRequest = ajax('guru_support_ticket_search', {
-                filter: filter,
+            const args = renderedQueueArgs();
+            ticketTableSearchRequest = ajax('guru_support_ticket_search', $.extend({}, args, {
                 search: term,
-                paged: 1,
-                queue_status: listArgs.queue_status,
-                priority: listArgs.priority,
-                date_from: listArgs.date_from,
-                date_to: listArgs.date_to
-            });
+                paged: 1
+            }));
 
             ticketTableSearchRequest.done(function (res) {
-                if (generation !== ticketTableSearchGeneration) {
+                if (generation !== ticketTableSearchGeneration || !results.isConnected) {
                     return;
                 }
                 if (!res.success) {
@@ -1563,14 +1594,15 @@
                     return;
                 }
 
-                $content.find('.gs-ticket-results').html(res.data.html || '');
+                $(results).html(res.data.html || '');
                 updateBulkSelection();
 
-                if (pushUrl) {
-                    updateUrl({tab: 'tickets', filter: filter, search: term});
+                const queue = renderedQueueArgs();
+                if (queue) {
+                    updateUrl($.extend({tab: 'tickets'}, queue), null, !pushUrl);
                 }
             }).fail(function (xhr, status) {
-                if (status !== 'abort' && generation === ticketTableSearchGeneration) {
+                if (status !== 'abort' && generation === ticketTableSearchGeneration && results.isConnected) {
                     notice('Ticket search failed.', false);
                 }
             }).always(function () {
@@ -1867,7 +1899,7 @@ $(document).on('click', '.gs-filter', function () {
     });
 
     $(document).on('click', '.gs-page', function () {
-        const args = ticketListArgs();
+        const args = renderedQueueArgs() || {};
         args.paged = $(this).data('page');
         loadTab('tickets', args, true);
     });
@@ -1902,7 +1934,8 @@ $(document).on('click', '.gs-filter', function () {
     });
 
     $(document).on('click', '.gs-back-tickets', function () {
-        loadTab('tickets', {}, true, true);
+        const fallback = $(this).data('filter');
+        loadTab('tickets', ticketReturnQueue() || (fallback ? {filter: fallback} : {}), true, true);
     });
 
     $(document).on('change', '.gs-cc-checkbox', refreshCcToggle);
@@ -2102,23 +2135,13 @@ $(document).on('click', '.gs-filter', function () {
                 updateMenuBadge(res.data.newCount);
                 markPrioritySaved(ticketPriority());
 
-                if (closeAfterSend) {
-                    clearEditor('gs-agent-reply');
-                    if (request.input) {
-                        request.input.value = '';
-                    }
-                    finishBusy();
-                    loadTab('tickets', {filter: 'working'}, true, true, false, true);
-                    return;
-                }
-
                 if (mode === 'reply') {
                     clearEditor('gs-agent-reply');
                     if (request.input) {
                         request.input.value = '';
                     }
                     finishBusy();
-                    loadTab('tickets', {}, true, true, false, true);
+                    loadTab('tickets', ticketReturnQueue() || {}, true, true, false, true, res.data.message);
                     return;
                 }
 
@@ -2213,7 +2236,7 @@ $(document).on('click', '.gs-filter', function () {
 
         confirmAction(
             cfg.confirmClose,
-            cfg.confirmCloseLabel || 'Close Ticket',
+            cfg.confirmCloseLabel || 'Close & Notify',
             false,
             function () {
                 setBusy($button, true);
@@ -2251,7 +2274,7 @@ $(document).on('click', '.gs-filter', function () {
 
         confirmAction(
             cfg.confirmCloseNoReply,
-            cfg.confirmCloseNoReplyLabel || 'Close / No Reply',
+            cfg.confirmCloseNoReplyLabel || 'Close Without Email',
             false,
             function () {
                 setBusy($button, true);
@@ -3588,7 +3611,7 @@ $(document).on('click', '.gs-filter', function () {
             if (res.success) {
                 updateMenuBadge(res.data.newCount);
                 if (ticketListCanRefresh()) {
-                    loadTab('tickets', ticketListArgs(), false);
+                    loadTab('tickets', renderedQueueArgs() || {}, false);
                 }
                 refreshMailStatus(false);
             }
@@ -3791,7 +3814,7 @@ $(document).on('click', '.gs-filter', function () {
         };
 
         if (composerHasUnsavedChanges()) {
-            history.pushState({}, '', currentDeskUrl);
+            history.pushState(currentDeskState, '', currentDeskUrl);
             confirmUnsavedChanges(function () {
                 clearEditor('gs-agent-reply');
                 const input = document.getElementById('gs-agent-attachments');
@@ -3804,6 +3827,7 @@ $(document).on('click', '.gs-filter', function () {
         }
 
         currentDeskUrl = targetUrl;
+        currentDeskState = history.state;
         loadTarget();
     });
 
@@ -3820,4 +3844,18 @@ $(document).on('click', '.gs-filter', function () {
     });
 
     $(window).on('load', initEditors);
+
+    const initialThread = $content.find('.gs-thread')[0];
+    if (initialThread) {
+        const scrollInitialTicket = function () {
+            if (initialThread.isConnected) {
+                scrollToLatestReply();
+            }
+        };
+        if (document.readyState === 'complete') {
+            scrollInitialTicket();
+        } else {
+            $(window).one('load', scrollInitialTicket);
+        }
+    }
 })(jQuery);

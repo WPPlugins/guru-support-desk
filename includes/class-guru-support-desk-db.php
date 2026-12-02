@@ -732,6 +732,28 @@ final class Guru_Support_Desk_DB {
         ));
     }
 
+    /**
+     * Read a fresh batch of messages for ZIP recovery. Null indicates a query failure.
+     */
+    public static function get_zip_recovery_batch($cursor) {
+        global $wpdb;
+
+        $messages = $wpdb->get_results($wpdb->prepare(
+            "SELECT m.id, m.ticket_id, m.message_id, m.imap_uid, m.imap_uidvalidity, m.imap_folder
+             FROM %i m INNER JOIN %i t ON t.id = m.ticket_id
+             WHERE m.id > %d AND m.direction = 'inbound'
+               AND t.status IN ('new','open','pending','awaiting_reply')
+               AND t.trashed_at IS NULL AND t.merged_into_ticket_id IS NULL
+               AND m.message_id IS NOT NULL AND m.message_id <> ''
+             ORDER BY m.id ASC LIMIT 10",
+            self::messages_table(),
+            self::tickets_table(),
+            $cursor
+        ));
+
+        return $wpdb->last_error ? null : $messages;
+    }
+
     public static function get_customer_messages($ticket_id) {
         global $wpdb;
         return $wpdb->get_results($wpdb->prepare(

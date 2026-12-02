@@ -529,4 +529,19 @@
 
     initEditors();
     updateCloseTicketState();
+
+    const latestReply = $('#gs-front-thread').children('.gs-front-message-agent, .gs-front-message-customer').last()[0];
+    if (latestReply) {
+        const scrollInitialTicket = function () {
+            window.requestAnimationFrame(function () {
+                const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                latestReply.scrollIntoView({block: 'start', behavior: reducedMotion ? 'instant' : 'smooth'});
+            });
+        };
+        if (document.readyState === 'complete') {
+            scrollInitialTicket();
+        } else {
+            $(window).one('load', scrollInitialTicket);
+        }
+    }
 })(jQuery);

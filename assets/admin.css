@@ -229,12 +229,14 @@ body.gs-confirm-open{overflow:hidden}
 .gs-message-note{border-left:4px solid #d97706;background:#fffbeb}
 .gs-composer-heading{margin:0 0 14px}
 .gs-admin .gs-composer-mode{width:auto;min-width:145px;max-width:100%;min-height:38px;font-size:18px;font-weight:600;line-height:1.3}
-.gs-composer-actions{margin:14px 0 0}
+.gs-thread>.gs-message{scroll-margin-top:calc(var(--wp-admin--admin-bar--height,32px) + 12px)}
+.gs-composer-actions{margin:14px 0 0;column-gap:24px;row-gap:14px}
+.gs-composer-primary-actions{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:100%}
 .gs-composer-actions .gs-composer-status{min-width:170px}
 .gs-composer-status-text{font-weight:600}
 .gs-reply-close-actions{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
 .gs-reply-close-actions[hidden],.gs-agent-attachment-row[hidden]{display:none}
-@media(max-width:600px){.gs-composer-actions{align-items:stretch}.gs-composer-actions .gs-composer-status{width:100%}.gs-reply-close-actions{width:100%}}
+@media(max-width:600px){.gs-composer-actions{align-items:stretch}.gs-composer-actions .gs-composer-status{width:100%}.gs-composer-primary-actions,.gs-reply-close-actions{width:100%}}
 
 /* Reply and Note emoji picker */
 .gs-emoji-picker[hidden]{display:none}
@@ -345,6 +347,8 @@ body.gs-confirm-open{overflow:hidden}
 
 /* Compact single-ticket actions */
 .gs-composer-actions .button{min-height:28px;height:28px;line-height:26px;font-size:12px;padding:0 9px}
+.gs-composer-actions .gs-reply-close-actions .button{min-height:26px;height:auto;line-height:1.2;font-size:11px;padding:4px 7px}
+@media(pointer:coarse){.gs-composer-actions .gs-reply-close-actions .button{min-height:40px}}
 .gs-composer-actions .gs-priority-save[hidden],.gs-composer-actions .gs-send-reply-close[hidden]{display:none!important}
 
 /* Main ticket tables: content-sized columns, with Subject taking remaining width. */
